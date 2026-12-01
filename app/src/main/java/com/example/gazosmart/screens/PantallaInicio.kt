@@ -1,16 +1,25 @@
 package com.example.gazosmart.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.*
+import com.example.gazosmart.data.location.UbicacionGpsHelper
+import kotlinx.coroutines.launch
 
 @Composable
 fun PantallaInicio(
@@ -37,10 +46,7 @@ fun PantallaInicio(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        AvisoPersistenciaBanner(
-            cantidadGasolineras = totalEstaciones,
-            maxGasolineras = GasolineraRepository.MAX_GASOLINERAS
-        )
+        TarjetaSincronizacionCre(onMostrarMensaje = onMostrarMensaje)
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -113,139 +119,6 @@ fun PantallaInicio(
                 }
             }
         }
-
-        Text(
-            text = "Módulos Principales",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            BotonAccesoRapido(
-                titulo = "Catálogo",
-                subtitulo = "Buscar y filtrar",
-                onClick = { onNavegar(Pantalla.Catalogo) },
-                modifier = Modifier.weight(1f)
-            )
-            BotonAccesoRapido(
-                titulo = "Registrar",
-                subtitulo = "Nueva estación",
-                onClick = {
-                    if (GasolineraRepository.cantidadGasolineras >= GasolineraRepository.MAX_GASOLINERAS) {
-                        onMostrarMensaje("Capacidad agotada (30/30). Elimine una estación antes de registrar otra.")
-                    } else {
-                        onNavegar(Pantalla.Formulario(null))
-                    }
-                },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            BotonAccesoRapido(
-                titulo = "Precios y Rankings",
-                subtitulo = "Comparativa y semáforo",
-                onClick = { onNavegar(Pantalla.ComparadorRankings) },
-                modifier = Modifier.weight(1f)
-            )
-            BotonAccesoRapido(
-                titulo = "Calculadora",
-                subtitulo = "Carga y desvíos",
-                onClick = { onNavegar(Pantalla.CalculadoraDesvios) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            BotonAccesoRapido(
-                titulo = "Evaluaciones",
-                subtitulo = "Calidad de servicio",
-                onClick = { onNavegar(Pantalla.ServicioEvaluaciones) },
-                modifier = Modifier.weight(1f)
-            )
-            BotonAccesoRapido(
-                titulo = "Saturación",
-                subtitulo = "Tiempos de espera",
-                onClick = { onNavegar(Pantalla.SaturacionTiempos) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        BotonAccesoRapido(
-            titulo = "Recomendaciones",
-            subtitulo = "Sugerencias por precio, costo total, atención o espera",
-            onClick = { onNavegar(Pantalla.Recomendaciones) }
-        )
-
-        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "Datos de Prueba",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            GasolineraRepository.restaurarDatosSemilla()
-                            onMostrarMensaje("Datos semilla restaurados correctamente.")
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Restaurar semilla")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            GasolineraRepository.llenarCapacidadGasolinerasParaPrueba()
-                            onMostrarMensaje("Capacidad llenada a 30/30 estaciones.")
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Llenar 30/30")
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            GasolineraRepository.limpiarEvaluacionesYReportesParaPrueba()
-                            onMostrarMensaje("Evaluaciones y reportes vaciados.")
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Sin ev./reportes")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            GasolineraRepository.vaciarTodoParaPrueba()
-                            onMostrarMensaje("Todos los registros fueron vaciados.")
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Vaciar todo")
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -280,33 +153,271 @@ private fun ResumenCombustibleFila(
 }
 
 @Composable
-private fun BotonAccesoRapido(
-    titulo: String,
-    subtitulo: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+private fun TarjetaSincronizacionCre(
+    onMostrarMensaje: (String) -> Unit
 ) {
-    OutlinedCard(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-    ) {
+    val context = LocalContext.current
+    val configActual = GasolineraRepository.configuracionUbicacion
+    val sincronizando = GasolineraRepository.sincronizandoApi
+    val ultimaSync = GasolineraRepository.ultimaSincronizacionApi
+    val scope = rememberCoroutineScope()
+
+    var nombreZona by remember(configActual) { mutableStateOf(configActual.nombreZona) }
+    var latTexto by remember(configActual) { mutableStateOf(configActual.latitud.toString()) }
+    var lonTexto by remember(configActual) { mutableStateOf(configActual.longitud.toString()) }
+    var radioTexto by remember(configActual) { mutableStateOf(configActual.radioKm.toString()) }
+    var expandirConfig by remember { mutableStateOf(false) }
+    var obteniendoGps by remember { mutableStateOf(false) }
+
+    fun ejecutarLecturaGpsYSincronizar() {
+        val radio = radioTexto.trim().toDoubleOrNull()?.takeIf { it in 1.0..500.0 }
+            ?: configActual.radioKm
+        scope.launch {
+            obteniendoGps = true
+            val resultadoGps = UbicacionGpsHelper.obtenerUbicacionActual(context)
+            obteniendoGps = false
+            resultadoGps.fold(
+                onSuccess = { (lat, lon) ->
+                    nombreZona = "Mi ubicación (GPS)"
+                    latTexto = lat.toString()
+                    lonTexto = lon.toString()
+                    val nuevaConfig = ConfiguracionUbicacion(
+                        nombreZona = "Mi ubicación (GPS)",
+                        latitud = lat,
+                        longitud = lon,
+                        radioKm = radio
+                    )
+                    GasolineraRepository.sincronizarConApiCre(nuevaConfig).fold(
+                        onSuccess = { total ->
+                            onMostrarMensaje("GPS ($lat, $lon): se cargaron $total gasolineras cercanas.")
+                        },
+                        onFailure = { err ->
+                            onMostrarMensaje("GPS obtenido ($lat, $lon), pero falló la API CRE: ${err.message}")
+                        }
+                    )
+                },
+                onFailure = { err ->
+                    onMostrarMensaje(err.message ?: "No se pudo obtener la ubicación GPS.")
+                }
+            )
+        }
+    }
+
+    val lanzadorPermisoUbicacion = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permisos ->
+        val concedido = permisos[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                permisos[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (concedido) {
+            ejecutarLecturaGpsYSincronizar()
+        } else {
+            onMostrarMensaje("Permiso de ubicación denegado. Puedes ingresar coordenadas manualmente.")
+        }
+    }
+
+    val zonasPredefinidas = remember {
+        listOf(
+            ConfiguracionUbicacion("Zitácuaro, Mich.", 19.4361, -100.3574, 25.0),
+            ConfiguracionUbicacion("Morelia, Mich.", 19.7060, -101.1950, 15.0),
+            ConfiguracionUbicacion("Toluca, EdoMex", 19.2826, -99.6557, 15.0),
+            ConfiguracionUbicacion("CDMX Centro", 19.4326, -99.1332, 8.0),
+            ConfiguracionUbicacion("Monterrey, N.L.", 25.6866, -100.3161, 12.0)
+        )
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "API Oficial CRE (Precios Reales)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                EtiquetaOrigenDato(origen = OrigenDato.DATO_API_CRE)
+            }
+
             Text(
-                text = titulo,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
+                text = "Zona: ${configActual.nombreZona} (${configActual.latitud}, ${configActual.longitud}) • Radio: ${configActual.radioKm} km",
+                style = MaterialTheme.typography.bodySmall
             )
-            Text(
-                text = subtitulo,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+
+            if (ultimaSync != null) {
+                Text(
+                    text = "Última sincronización: $ultimaSync",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            val ocupado = sincronizando || obteniendoGps
+
+            FilledTonalButton(
+                onClick = {
+                    if (UbicacionGpsHelper.tienePermisoUbicacion(context)) {
+                        ejecutarLecturaGpsYSincronizar()
+                    } else {
+                        lanzadorPermisoUbicacion.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    }
+                },
+                enabled = !ocupado,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (obteniendoGps) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Obteniendo GPS...")
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Place,
+                        contentDescription = "GPS",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Usar mi GPS y buscar gasolineras")
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val lat = latTexto.trim().toDoubleOrNull()
+                        val lon = lonTexto.trim().toDoubleOrNull()
+                        val radio = radioTexto.trim().toDoubleOrNull()
+                        if (lat == null || lat !in -90.0..90.0) {
+                            onMostrarMensaje("Latitud inválida (debe estar entre -90 y 90).")
+                            return@Button
+                        }
+                        if (lon == null || lon !in -180.0..180.0) {
+                            onMostrarMensaje("Longitud inválida (debe estar entre -180 y 180).")
+                            return@Button
+                        }
+                        if (radio == null || radio <= 0.0 || radio > 500.0) {
+                            onMostrarMensaje("El radio debe estar entre 1 y 500 km.")
+                            return@Button
+                        }
+                        val nuevaConfig = ConfiguracionUbicacion(
+                            nombreZona = nombreZona.trim().ifBlank { "Zona personalizada" },
+                            latitud = lat,
+                            longitud = lon,
+                            radioKm = radio
+                        )
+                        scope.launch {
+                            GasolineraRepository.sincronizarConApiCre(nuevaConfig).fold(
+                                onSuccess = { total ->
+                                    onMostrarMensaje("Se sincronizaron $total gasolineras reales desde la CRE.")
+                                },
+                                onFailure = { err ->
+                                    onMostrarMensaje("Error al sincronizar API CRE: ${err.message}")
+                                }
+                            )
+                        }
+                    },
+                    enabled = !ocupado,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (sincronizando) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Sincronizando...")
+                    } else {
+                        Text("Sincronizar CRE")
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { expandirConfig = !expandirConfig },
+                    enabled = !ocupado
+                ) {
+                    Text(if (expandirConfig) "Ocultar" else "Coordenadas")
+                }
+            }
+
+            if (expandirConfig) {
+                HorizontalDivider()
+                Text(
+                    text = "Zonas rápidas:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    zonasPredefinidas.forEach { preset ->
+                        AssistChip(
+                            onClick = {
+                                nombreZona = preset.nombreZona
+                                latTexto = preset.latitud.toString()
+                                lonTexto = preset.longitud.toString()
+                                radioTexto = preset.radioKm.toString()
+                                GasolineraRepository.actualizarConfiguracionUbicacion(preset)
+                            },
+                            label = { Text(preset.nombreZona) }
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = nombreZona,
+                    onValueChange = { nombreZona = it },
+                    label = { Text("Nombre de la zona") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = latTexto,
+                        onValueChange = { latTexto = it },
+                        label = { Text("Latitud") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = lonTexto,
+                        onValueChange = { lonTexto = it },
+                        label = { Text("Longitud") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = radioTexto,
+                    onValueChange = { radioTexto = it },
+                    label = { Text("Radio de búsqueda (km)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

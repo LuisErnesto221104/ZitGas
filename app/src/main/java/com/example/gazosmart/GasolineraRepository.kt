@@ -1,26 +1,46 @@
 package com.example.gazosmart
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.example.gazosmart.data.api.CreApiService
+import com.example.gazosmart.data.room.ZitGasDatabase
+import com.example.gazosmart.data.room.ZitGasDatabaseProvider
+import com.example.gazosmart.data.room.toDomain
+import com.example.gazosmart.data.room.toEntity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 object GasolineraRepository {
     const val MAX_GASOLINERAS = 30
-
     const val MAX_EVALUACIONES = 100
     const val MAX_REPORTES = 100
-    private val arregloGasolineras = Array<Gasolinera?>(MAX_GASOLINERAS) { null }
-    private val arregloEvaluaciones = Array<EvaluacionServicio?>(MAX_EVALUACIONES) { null }
-    private val arregloReportes = Array<ReporteSaturacion?>(MAX_REPORTES) { null }
-    var cantidadGasolineras: Int = 0
-        private set
-    var cantidadEvaluaciones: Int = 0
-        private set
-    var cantidadReportes: Int = 0
-        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+
+    private var db: ZitGasDatabase? = null
+    private var prefs: SharedPreferences? = null
+
+    private val listaGasolineras = mutableListOf<Gasolinera>()
+    private val listaEvaluaciones = mutableListOf<EvaluacionServicio>()
+    private val listaReportes = mutableListOf<ReporteSaturacion>()
+
+    val cantidadGasolineras: Int get() = listaGasolineras.size
+    val cantidadEvaluaciones: Int get() = listaEvaluaciones.size
+    val cantidadReportes: Int get() = listaReportes.size
 
     private var siguienteIdGasolinera: Int = 1
     private var siguienteIdEvaluacion: Int = 1
@@ -28,16 +48,190 @@ object GasolineraRepository {
 
     var versionEstado by mutableIntStateOf(0)
         private set
-    init {
-        cargarDatosSemillaInterno()
+
+    var configuracionUbicacion by mutableStateOf(ConfiguracionUbicacion())
+        private set
+
+    var sincronizandoApi by mutableStateOf(false)
+        private set
+
+    var ultimaSincronizacionApi by mutableStateOf<String?>(null)
+        private set
+
+    var roomInicializado by mutableStateOf(false)
+        private set
+
+    var modoOscuro by mutableStateOf<Boolean?>(null)
+        private set
+
+    fun inicializar(context: Context) {
+        if (db != null) return
+        val appContext = context.applicationContext
+        db = ZitGasDatabaseProvider.obtener(appContext)
+        prefs = appContext.getSharedPreferences("zitgas_config", Context.MODE_PRIVATE)
+        cargarConfiguracionUbicacion()
+
+        scope.launch {
+            cargarDesdeRoomOSemilla()
+        }
     }
+
+    private fun cargarConfiguracionUbicacion() {
+        val p = prefs ?: return
+        val nombre = p.getString("zona_nombre", "Zitácuaro, Mich.") ?: "Zitácuaro, Mich."
+        val lat = java.lang.Double.longBitsToDouble(
+            p.getLong("zona_lat", java.lang.Double.doubleToRawLongBits(19.4361))
+        )
+        val lon = java.lang.Double.longBitsToDouble(
+            p.getLong("zona_lon", java.lang.Double.doubleToRawLongBits(-100.3574))
+        )
+        val radio = java.lang.Double.longBitsToDouble(
+            p.getLong("zona_radio", java.lang.Double.doubleToRawLongBits(25.0))
+        )
+        ultimaSincronizacionApi = p.getString("ultima_sync_api", null)
+        modoOscuro = if (p.contains("modo_oscuro")) p.getBoolean("modo_oscuro", false) else null
+        configuracionUbicacion = ConfiguracionUbicacion(
+            nombreZona = nombre,
+            latitud = lat,
+            longitud = lon,
+            radioKm = radio
+        )
+    }
+
+    fun alternarModoOscuro(sistemaOscuroActual: Boolean) {
+        val actual = modoOscuro ?: sistemaOscuroActual
+        val nuevo = !actual
+        modoOscuro = nuevo
+        prefs?.edit()?.putBoolean("modo_oscuro", nuevo)?.apply()
+    }
+
+    fun actualizarConfiguracionUbicacion(nueva: ConfiguracionUbicacion) {
+        configuracionUbicacion = nueva
+        prefs?.edit()?.apply {
+            putString("zona_nombre", nueva.nombreZona)
+            putLong("zona_lat", java.lang.Double.doubleToRawLongBits(nueva.latitud))
+            putLong("zona_lon", java.lang.Double.doubleToRawLongBits(nueva.longitud))
+            putLong("zona_radio", java.lang.Double.doubleToRawLongBits(nueva.radioKm))
+            apply()
+        }
+    }
+
+    private suspend fun cargarDesdeRoomOSemilla() {
+        val database = db ?: return
+        mutex.withLock {
+            val gasDb = database.gasolineraDao().listar().map { it.toDomain() }
+            if (gasDb.isEmpty()) {
+                cargarDatosSemillaEnRoom(database)
+            }
+            refrescarCacheDesdeRoom(database)
+        }
+        withContext(Dispatchers.Main) {
+            roomInicializado = true
+            notificarCambio()
+        }
+    }
+
+    private suspend fun refrescarCacheDesdeRoom(database: ZitGasDatabase) {
+        val gas = database.gasolineraDao().listar().map { it.toDomain() }
+        val evs = database.evaluacionServicioDao().listar().map { it.toDomain() }
+        val reps = database.reporteSaturacionDao().listar().map { it.toDomain() }
+
+        synchronized(this) {
+            listaGasolineras.clear()
+            listaGasolineras.addAll(gas)
+            listaEvaluaciones.clear()
+            listaEvaluaciones.addAll(evs)
+            listaReportes.clear()
+            listaReportes.addAll(reps)
+
+            siguienteIdGasolinera = (gas.maxOfOrNull { it.id } ?: 0) + 1
+            siguienteIdEvaluacion = (evs.maxOfOrNull { it.id } ?: 0) + 1
+            siguienteIdReporte = (reps.maxOfOrNull { it.id } ?: 0) + 1
+        }
+    }
+
+    suspend fun sincronizarConApiCre(
+        config: ConfiguracionUbicacion = configuracionUbicacion
+    ): Result<Int> {
+        val database = db
+            ?: return Result.failure(IllegalStateException("Base de datos Room no inicializada."))
+
+        withContext(Dispatchers.Main) {
+            sincronizandoApi = true
+        }
+
+        return try {
+            actualizarConfiguracionUbicacion(config)
+            val estacionesApi = CreApiService.obtenerGasolinerasCercanas(config)
+
+            if (estacionesApi.isEmpty()) {
+                return Result.failure(
+                    IllegalStateException(
+                        "No se encontraron gasolineras con precios en un radio de ${config.radioKm} km. Intenta aumentar el radio."
+                    )
+                )
+            }
+
+            mutex.withLock {
+                val dao = database.gasolineraDao()
+                // Quitamos datos ficticios semilla al traer datos reales
+                dao.eliminarDatosSemilla()
+
+                // Conservamos evaluaciones/reportes si ya existía esa estación por place_id_cre
+                val idsNuevos = estacionesApi.mapNotNull { it.placeIdCre }.toSet()
+                val existentesApi = dao.listar().filter { it.esDatoApi }
+                for (vieja in existentesApi) {
+                    if (vieja.placeIdCre == null || vieja.placeIdCre !in idsNuevos) {
+                        dao.eliminarPorId(vieja.id)
+                    }
+                }
+
+                for (est in estacionesApi) {
+                    val existente = est.placeIdCre?.let { dao.buscarPorPlaceIdCre(it) }
+                    if (existente != null) {
+                        dao.actualizar(
+                            est.copy(
+                                id = existente.id,
+                                activa = existente.activa
+                            ).toEntity()
+                        )
+                    } else {
+                        dao.insertar(est.toEntity())
+                    }
+                }
+
+                refrescarCacheDesdeRoom(database)
+            }
+
+            val fechaSync = obtenerFechaHoraActual()
+            prefs?.edit()?.putString("ultima_sync_api", fechaSync)?.apply()
+
+            withContext(Dispatchers.Main) {
+                ultimaSincronizacionApi = fechaSync
+                notificarCambio()
+            }
+
+            Result.success(estacionesApi.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        } finally {
+            withContext(Dispatchers.Main) {
+                sincronizandoApi = false
+            }
+        }
+    }
+
     private fun notificarCambio() {
         versionEstado++
     }
+
     fun obtenerFechaHoraActual(): String {
         val formato = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
         return formato.format(Date())
     }
+
     private fun obtenerFechaHoraHaceMinutos(minutosAtras: Long): String {
         val formato = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
         val tiempoMs = System.currentTimeMillis() - (minutosAtras * 60_000L)
@@ -45,84 +239,50 @@ object GasolineraRepository {
     }
 
     fun obtenerGasolineras(): List<Gasolinera> {
-        val LecturaReactiva = versionEstado
-        val resultado = ArrayList<Gasolinera>(cantidadGasolineras)
-        for (i in 0 until cantidadGasolineras) {
-            val item = arregloGasolineras[i]
-            if (item != null) {
-                resultado.add(item)
-            }
-        }
-        return resultado
+        val lecturaReactiva = versionEstado
+        return synchronized(this) { listaGasolineras.toList() }
     }
+
     fun obtenerGasolineraPorId(id: Int): Gasolinera? {
         val lecturaReactiva = versionEstado
-        for (i in 0 until cantidadGasolineras) {
-            val g = arregloGasolineras[i]
-            if (g != null && g.id == id) return g
-        }
-        return null
+        return synchronized(this) { listaGasolineras.firstOrNull { it.id == id } }
     }
+
     fun obtenerEvaluaciones(): List<EvaluacionServicio> {
         val lecturaReactiva = versionEstado
-        val resultado = ArrayList<EvaluacionServicio>(cantidadEvaluaciones)
-        for (i in 0 until cantidadEvaluaciones) {
-            val item = arregloEvaluaciones[i]
-            if (item != null) {
-                resultado.add(item)
-            }
-        }
-        return resultado
+        return synchronized(this) { listaEvaluaciones.toList() }
     }
+
     fun obtenerEvaluacionesPorEstacion(gasolineraId: Int): List<EvaluacionServicio> {
         val lecturaReactiva = versionEstado
-        val resultado = ArrayList<EvaluacionServicio>()
-        for (i in 0 until cantidadEvaluaciones) {
-            val ev = arregloEvaluaciones[i]
-            if (ev != null && ev.gasolineraId == gasolineraId) {
-                resultado.add(ev)
-            }
-        }
-        return resultado
+        return synchronized(this) { listaEvaluaciones.filter { it.gasolineraId == gasolineraId } }
     }
+
     fun obtenerReportes(): List<ReporteSaturacion> {
         val lecturaReactiva = versionEstado
-        val resultado = ArrayList<ReporteSaturacion>(cantidadReportes)
-        for (i in 0 until cantidadReportes) {
-            val item = arregloReportes[i]
-            if (item != null) {
-                resultado.add(item)
-            }
-        }
-        return resultado
+        return synchronized(this) { listaReportes.toList() }
     }
+
     fun obtenerReportesPorEstacion(gasolineraId: Int): List<ReporteSaturacion> {
         val lecturaReactiva = versionEstado
-        val resultado = ArrayList<ReporteSaturacion>()
-        for (i in 0 until cantidadReportes) {
-            val rep = arregloReportes[i]
-            if (rep != null && rep.gasolineraId == gasolineraId) {
-                resultado.add(rep)
-            }
-        }
-        return resultado
+        return synchronized(this) { listaReportes.filter { it.gasolineraId == gasolineraId } }
     }
+
     fun obtenerUltimoReporteEstacion(gasolineraId: Int): ReporteSaturacion? {
         val lecturaReactiva = versionEstado
+        val lista = synchronized(this) { listaReportes.filter { it.gasolineraId == gasolineraId } }
         var ultimo: ReporteSaturacion? = null
         var maxEpoch: Long = Long.MIN_VALUE
-        for (i in 0 until cantidadReportes) {
-            val rep = arregloReportes[i]
-            if (rep != null && rep.gasolineraId == gasolineraId) {
-                val epoch = CalculosEngine.parsearFechaHoraMs(rep.fechaHora) ?: i.toLong()
-                if (ultimo == null || epoch >= maxEpoch) {
-                    maxEpoch = epoch
-                    ultimo = rep
-                }
+        lista.forEachIndexed { idx, rep ->
+            val epoch = CalculosEngine.parsearFechaHoraMs(rep.fechaHora) ?: idx.toLong()
+            if (ultimo == null || epoch >= maxEpoch) {
+                maxEpoch = epoch
+                ultimo = rep
             }
         }
         return ultimo
     }
+
     fun validarDatosGasolinera(
         nombre: String,
         direccion: String,
@@ -172,7 +332,7 @@ object GasolineraRepository {
     ): Result<Gasolinera> {
         if (cantidadGasolineras >= MAX_GASOLINERAS) {
             return Result.failure(
-                IllegalStateException("Capacidad agotada: ya existen $MAX_GASOLINERAS/$MAX_GASOLINERAS estaciones en memoria. Elimine alguna para registrar otra.")
+                IllegalStateException("Capacidad alcanzada ($MAX_GASOLINERAS estaciones). Elimine alguna para registrar otra.")
             )
         }
         if (nombre.isBlank() || direccion.isBlank() || municipio.isBlank()) {
@@ -190,21 +350,32 @@ object GasolineraRepository {
         if (distanciaDesvioIdaKm < 0.0) {
             return Result.failure(IllegalArgumentException("La distancia de desvío no puede ser negativa."))
         }
-        val nueva = Gasolinera(
-            id = siguienteIdGasolinera++,
-            nombre = nombre.trim(),
-            marca = marca.trim(),
-            direccion = direccion.trim(),
-            municipio = municipio.trim(),
-            precioRegular = precioRegular,
-            precioPremium = precioPremium,
-            precioDiesel = precioDiesel,
-            distanciaDesvioIdaKm = distanciaDesvioIdaKm,
-            activa = activa,
-            esDatoSemilla = esDatoSemilla
-        )
-        arregloGasolineras[cantidadGasolineras] = nueva
-        cantidadGasolineras++
+
+        val nueva = synchronized(this) {
+            val g = Gasolinera(
+                id = siguienteIdGasolinera++,
+                nombre = nombre.trim(),
+                marca = marca.trim(),
+                direccion = direccion.trim(),
+                municipio = municipio.trim(),
+                precioRegular = precioRegular,
+                precioPremium = precioPremium,
+                precioDiesel = precioDiesel,
+                distanciaDesvioIdaKm = distanciaDesvioIdaKm,
+                activa = activa,
+                esDatoSemilla = esDatoSemilla
+            )
+            listaGasolineras.add(g)
+            g
+        }
+
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.gasolineraDao().insertar(nueva.toEntity())
+                }
+            }
+        }
         notificarCambio()
         return Result.success(nueva)
     }
@@ -221,16 +392,9 @@ object GasolineraRepository {
         distanciaDesvioIdaKm: Double,
         activa: Boolean
     ): Result<Gasolinera> {
-        var indiceEncontrado = -1
-        for (i in 0 until cantidadGasolineras) {
-            if (arregloGasolineras[i]?.id == id) {
-                indiceEncontrado = i
-                break
-            }
-        }
-        if (indiceEncontrado == -1) {
-            return Result.failure(IllegalArgumentException("No se encontró la estación con ID #$id."))
-        }
+        val existente = obtenerGasolineraPorId(id)
+            ?: return Result.failure(IllegalArgumentException("No se encontró la estación con ID #$id."))
+
         if (nombre.isBlank() || direccion.isBlank() || municipio.isBlank()) {
             return Result.failure(IllegalArgumentException("Nombre, dirección y municipio son obligatorios."))
         }
@@ -246,8 +410,8 @@ object GasolineraRepository {
         if (distanciaDesvioIdaKm < 0.0) {
             return Result.failure(IllegalArgumentException("La distancia de desvío no puede ser negativa."))
         }
-        val actualizada = Gasolinera(
-            id = id,
+
+        val actualizada = existente.copy(
             nombre = nombre.trim(),
             marca = marca.trim(),
             direccion = direccion.trim(),
@@ -259,60 +423,60 @@ object GasolineraRepository {
             activa = activa,
             esDatoSemilla = false
         )
-        arregloGasolineras[indiceEncontrado] = actualizada
+
+        synchronized(this) {
+            val idx = listaGasolineras.indexOfFirst { it.id == id }
+            if (idx != -1) listaGasolineras[idx] = actualizada
+        }
+
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.gasolineraDao().actualizar(actualizada.toEntity())
+                }
+            }
+        }
         notificarCambio()
         return Result.success(actualizada)
     }
-    fun cambiarEstadoActiva(id: Int, nuevaActiva: Boolean): Boolean {
-        for (i in 0 until cantidadGasolineras) {
-            val actual = arregloGasolineras[i]
-            if (actual != null && actual.id == id) {
-                arregloGasolineras[i] = actual.copy(activa = nuevaActiva)
-                notificarCambio()
-                return true
-            }
-        }
-        return false
-    }
-    fun eliminarGasolineraEnCascada(id: Int): Boolean {
-        var indice = -1
-        for (i in 0 until cantidadGasolineras) {
-            if (arregloGasolineras[i]?.id == id) {
-                indice = i
-                break
-            }
-        }
-        if (indice == -1) return false
 
-        for (i in indice until cantidadGasolineras - 1) {
-            arregloGasolineras[i] = arregloGasolineras[i + 1]
+    fun cambiarEstadoActiva(id: Int, nuevaActiva: Boolean): Boolean {
+        val actualizada = synchronized(this) {
+            val idx = listaGasolineras.indexOfFirst { it.id == id }
+            if (idx == -1) return false
+            val nueva = listaGasolineras[idx].copy(activa = nuevaActiva)
+            listaGasolineras[idx] = nueva
+            nueva
         }
-        arregloGasolineras[cantidadGasolineras - 1] = null
-        cantidadGasolineras--
-        var escrituraEv = 0
-        for (lecturaEv in 0 until cantidadEvaluaciones) {
-            val ev = arregloEvaluaciones[lecturaEv]
-            if (ev != null && ev.gasolineraId != id) {
-                arregloEvaluaciones[escrituraEv] = ev
-                escrituraEv++
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.gasolineraDao().actualizar(actualizada.toEntity())
+                }
             }
         }
-        for (i in escrituraEv until cantidadEvaluaciones) {
-            arregloEvaluaciones[i] = null
+        notificarCambio()
+        return true
+    }
+
+    fun eliminarGasolineraEnCascada(id: Int): Boolean {
+        val eliminada = synchronized(this) {
+            val removed = listaGasolineras.removeAll { it.id == id }
+            if (removed) {
+                listaEvaluaciones.removeAll { it.gasolineraId == id }
+                listaReportes.removeAll { it.gasolineraId == id }
+            }
+            removed
         }
-        cantidadEvaluaciones = escrituraEv
-        var escrituraRep = 0
-        for (lecturaRep in 0 until cantidadReportes) {
-            val rep = arregloReportes[lecturaRep]
-            if (rep != null && rep.gasolineraId != id) {
-                arregloReportes[escrituraRep] = rep
-                escrituraRep++
+        if (!eliminada) return false
+
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.gasolineraDao().eliminarPorId(id)
+                }
             }
         }
-        for (i in escrituraRep until cantidadReportes) {
-            arregloReportes[i] = null
-        }
-        cantidadReportes = escrituraRep
         notificarCambio()
         return true
     }
@@ -326,31 +490,38 @@ object GasolineraRepository {
         fechaManualOpcional: String? = null,
         esDatoSemilla: Boolean = false
     ): Result<EvaluacionServicio> {
-        if (cantidadEvaluaciones >= MAX_EVALUACIONES) {
-            return Result.failure(
-                IllegalStateException("Capacidad agotada: el arreglo de evaluaciones alcanzó su límite de $MAX_EVALUACIONES registros.")
-            )
-        }
         val estacion = obtenerGasolineraPorId(gasolineraId)
             ?: return Result.failure(IllegalArgumentException("No se puede evaluar una estación inexistente."))
         if (atencion !in 1..5 || limpieza !in 1..5 || rapidez !in 1..5) {
             return Result.failure(IllegalArgumentException("Las calificaciones de atención, limpieza y rapidez deben estar entre 1 y 5."))
         }
-        val nueva = EvaluacionServicio(
-            id = siguienteIdEvaluacion++,
-            gasolineraId = estacion.id,
-            atencion = atencion,
-            limpieza = limpieza,
-            rapidez = rapidez,
-            comentario = comentario.trim(),
-            fecha = fechaManualOpcional ?: obtenerFechaHoraActual(),
-            esDatoSemilla = esDatoSemilla
-        )
-        arregloEvaluaciones[cantidadEvaluaciones] = nueva
-        cantidadEvaluaciones++
+
+        val nueva = synchronized(this) {
+            val ev = EvaluacionServicio(
+                id = siguienteIdEvaluacion++,
+                gasolineraId = estacion.id,
+                atencion = atencion,
+                limpieza = limpieza,
+                rapidez = rapidez,
+                comentario = comentario.trim(),
+                fecha = fechaManualOpcional ?: obtenerFechaHoraActual(),
+                esDatoSemilla = esDatoSemilla
+            )
+            listaEvaluaciones.add(ev)
+            ev
+        }
+
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.evaluacionServicioDao().insertar(nueva.toEntity())
+                }
+            }
+        }
         notificarCambio()
         return Result.success(nueva)
     }
+
     fun agregarReporteSaturacion(
         gasolineraId: Int,
         vehiculosEnEspera: Int,
@@ -358,11 +529,6 @@ object GasolineraRepository {
         fechaHoraManualOpcional: String? = null,
         esDatoSemilla: Boolean = false
     ): Result<ReporteSaturacion> {
-        if (cantidadReportes >= MAX_REPORTES) {
-            return Result.failure(
-                IllegalStateException("Capacidad agotada: el arreglo de reportes de saturación alcanzó su límite de $MAX_REPORTES registros.")
-            )
-        }
         val estacion = obtenerGasolineraPorId(gasolineraId)
             ?: return Result.failure(IllegalArgumentException("No se puede registrar un reporte para una estación inexistente."))
         if (vehiculosEnEspera < 0) {
@@ -372,47 +538,102 @@ object GasolineraRepository {
             return Result.failure(IllegalArgumentException("El tiempo de espera en minutos debe ser mayor o igual a 0."))
         }
 
-        val nuevo = ReporteSaturacion(
-            id = siguienteIdReporte++,
-            gasolineraId = estacion.id,
-            vehiculosEnEspera = vehiculosEnEspera,
-            esperaMinutos = esperaMinutos,
-            fechaHora = fechaHoraManualOpcional ?: obtenerFechaHoraActual(),
-            esDatoSemilla = esDatoSemilla
-        )
-        arregloReportes[cantidadReportes] = nuevo
-        cantidadReportes++
+        val nuevo = synchronized(this) {
+            val rep = ReporteSaturacion(
+                id = siguienteIdReporte++,
+                gasolineraId = estacion.id,
+                vehiculosEnEspera = vehiculosEnEspera,
+                esperaMinutos = esperaMinutos,
+                fechaHora = fechaHoraManualOpcional ?: obtenerFechaHoraActual(),
+                esDatoSemilla = esDatoSemilla
+            )
+            listaReportes.add(rep)
+            rep
+        }
+
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.reporteSaturacionDao().insertar(nuevo.toEntity())
+                }
+            }
+        }
         notificarCambio()
         return Result.success(nuevo)
     }
 
     fun restaurarDatosSemilla() {
-        limpiarArreglosInterno()
-        siguienteIdGasolinera = 1
-        siguienteIdEvaluacion = 1
-        siguienteIdReporte = 1
-        cargarDatosSemillaInterno()
+        synchronized(this) {
+            listaGasolineras.clear()
+            listaEvaluaciones.clear()
+            listaReportes.clear()
+            siguienteIdGasolinera = 1
+            siguienteIdEvaluacion = 1
+            siguienteIdReporte = 1
+        }
+        cargarDatosSemillaEnMemoria()
+        val database = db
+        if (database != null) {
+            val copiaGas = obtenerGasolineras()
+            val copiaEvs = obtenerEvaluaciones()
+            val copiaReps = obtenerReportes()
+            scope.launch {
+                mutex.withLock {
+                    database.evaluacionServicioDao().limpiarTodo()
+                    database.reporteSaturacionDao().limpiarTodo()
+                    database.gasolineraDao().limpiarTodo()
+                    database.gasolineraDao().insertarTodas(copiaGas.map { it.toEntity() })
+                    database.evaluacionServicioDao().insertarTodas(copiaEvs.map { it.toEntity() })
+                    database.reporteSaturacionDao().insertarTodos(copiaReps.map { it.toEntity() })
+                }
+            }
+        }
         notificarCambio()
     }
+
     fun vaciarTodoParaPrueba() {
-        limpiarArreglosInterno()
+        synchronized(this) {
+            listaGasolineras.clear()
+            listaEvaluaciones.clear()
+            listaReportes.clear()
+        }
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.evaluacionServicioDao().limpiarTodo()
+                    database.reporteSaturacionDao().limpiarTodo()
+                    database.gasolineraDao().limpiarTodo()
+                }
+            }
+        }
         notificarCambio()
     }
+
     fun limpiarEvaluacionesYReportesParaPrueba() {
-        for (i in 0 until cantidadEvaluaciones) arregloEvaluaciones[i] = null
-        cantidadEvaluaciones = 0
-        for (i in 0 until cantidadReportes) arregloReportes[i] = null
-        cantidadReportes = 0
+        synchronized(this) {
+            listaEvaluaciones.clear()
+            listaReportes.clear()
+        }
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.evaluacionServicioDao().limpiarTodo()
+                    database.reporteSaturacionDao().limpiarTodo()
+                }
+            }
+        }
         notificarCambio()
     }
+
     fun llenarCapacidadGasolinerasParaPrueba() {
-        while (cantidadGasolineras < MAX_GASOLINERAS) {
+        val meta = minOf(30, MAX_GASOLINERAS)
+        while (cantidadGasolineras < meta) {
             val num = cantidadGasolineras + 1
             agregarGasolinera(
                 nombre = "Estación Auxiliar Prueba $num",
                 marca = "Genérica",
                 direccion = "Av. Prueba #$num",
-                municipio = "Toluca",
+                municipio = configuracionUbicacion.nombreZona,
                 precioRegular = 23.80,
                 precioPremium = 25.50,
                 precioDiesel = null,
@@ -422,202 +643,53 @@ object GasolineraRepository {
             )
         }
     }
-    private fun limpiarArreglosInterno() {
-        for (i in 0 until MAX_GASOLINERAS) arregloGasolineras[i] = null
-        for (i in 0 until MAX_EVALUACIONES) arregloEvaluaciones[i] = null
-        for (i in 0 until MAX_REPORTES) arregloReportes[i] = null
-        cantidadGasolineras = 0
-        cantidadEvaluaciones = 0
-        cantidadReportes = 0
+
+    private suspend fun cargarDatosSemillaEnRoom(database: ZitGasDatabase) {
+        cargarDatosSemillaEnMemoria()
+        val copiaGas = obtenerGasolineras()
+        val copiaEvs = obtenerEvaluaciones()
+        val copiaReps = obtenerReportes()
+        database.gasolineraDao().insertarTodas(copiaGas.map { it.toEntity() })
+        database.evaluacionServicioDao().insertarTodas(copiaEvs.map { it.toEntity() })
+        database.reporteSaturacionDao().insertarTodos(copiaReps.map { it.toEntity() })
     }
 
-    private fun cargarDatosSemillaInterno() {
-        val estA = agregarGasolinera(
-            nombre = "Estación A - Ruta Norte",
-            marca = "Pemex",
-            direccion = "Carr. Federal Km 14.5",
-            municipio = "Monterrey",
-            precioRegular = 23.20,
-            precioPremium = 25.40,
-            precioDiesel = 24.80,
-            distanciaDesvioIdaKm = 6.0,
-            activa = true,
-            esDatoSemilla = true
-        ).getOrNull()
-        val estB = agregarGasolinera(
-            nombre = "Estación B - Av. Central",
-            marca = "Mobil",
-            direccion = "Av. Universidad 420",
-            municipio = "Monterrey",
-            precioRegular = 23.70,
-            precioPremium = 25.10,
-            precioDiesel = 24.95,
-            distanciaDesvioIdaKm = 1.0,
-            activa = true,
-            esDatoSemilla = true
-        ).getOrNull()
+    private fun cargarDatosSemillaEnMemoria() {
+        val estA = Gasolinera(1, "Estación A - Ruta Norte", "Pemex", "Carr. Federal Km 14.5", "Monterrey", 23.20, 25.10, 24.50, 4.5, true, true)
+        val estB = Gasolinera(2, "Estación B - Av. Universidad", "Mobil", "Av. Universidad 420", "Monterrey", 23.70, 25.40, 24.80, 1.0, true, true)
+        val estC = Gasolinera(3, "Estación C - Servicio Express", "Shell", "Blvd. Central 118", "San Pedro", 24.10, 26.00, 25.20, 1.8, true, true)
+        val estD = Gasolinera(4, "Estación D - Periférico Sur", "G500", "Periférico Sur Km 8", "Guadalupe", 23.20, 25.20, null, 4.0, true, true)
+        val estE = Gasolinera(5, "Estación E - Centro Histórico", "BP", "Av. Juárez 95", "Monterrey", 23.90, null, null, 1.5, true, true)
+        val estF = Gasolinera(6, "Estación F - Mantenimiento", "Pemex", "Av. Nogalar 300", "San Nicolás", 22.10, 24.00, 23.50, 0.5, false, true)
 
-        val estC = agregarGasolinera(
-            nombre = "Estación C - Servicio Express",
-            marca = "G500",
-            direccion = "Blvd. Constitución 890",
-            municipio = "San Pedro",
-            precioRegular = 24.10,
-            precioPremium = 25.90,
-            precioDiesel = 25.30,
-            distanciaDesvioIdaKm = 2.0,
-            activa = true,
-            esDatoSemilla = true
-        ).getOrNull()
-        val estD = agregarGasolinera(
-            nombre = "Estación D - Económica Sur",
-            marca = "Oxxo Gas",
-            direccion = "Av. Lázaro Cárdenas 1105",
-            municipio = "Guadalupe",
-            precioRegular = 23.20,
-            precioPremium = 25.10,
-            precioDiesel = 24.80,
-            distanciaDesvioIdaKm = 4.5,
-            activa = true,
-            esDatoSemilla = true
-        ).getOrNull()
-        val estE = agregarGasolinera(
-            nombre = "Estación E - Solo Regular",
-            marca = "BP",
-            direccion = "Calle Hidalgo 302",
-            municipio = "Apodaca",
-            precioRegular = 23.90,
-            precioPremium = null,
-            precioDiesel = null,
-            distanciaDesvioIdaKm = 1.5,
-            activa = true,
-            esDatoSemilla = true
-        ).getOrNull()
-        val estF = agregarGasolinera(
-            nombre = "Estación F - En Mantenimiento",
-            marca = "Pemex",
-            direccion = "Av. Industrial 77",
-            municipio = "San Nicolás",
-            precioRegular = 22.10,
-            precioPremium = 24.00,
-            precioDiesel = 23.50,
-            distanciaDesvioIdaKm = 0.5,
-            activa = false,
-            esDatoSemilla = true
-        ).getOrNull()
-        if (estA != null) {
-            agregarEvaluacion(
-                gasolineraId = estA.id,
-                atencion = 4,
-                limpieza = 3,
-                rapidez = 3,
-                comentario = "Buen precio pero tardaron por la fila.",
-                fechaManualOpcional = obtenerFechaHoraHaceMinutos(180),
-                esDatoSemilla = true
-            )
-            agregarEvaluacion(
-                gasolineraId = estA.id,
-                atencion = 4,
-                limpieza = 4,
-                rapidez = 3,
-                comentario = "Personal amable.",
-                fechaManualOpcional = obtenerFechaHoraHaceMinutos(60),
-                esDatoSemilla = true
-            )
-        }
-        if (estB != null) {
-            agregarEvaluacion(
-                gasolineraId = estB.id,
-                atencion = 4,
-                limpieza = 4,
-                rapidez = 4,
-                comentario = "Muy cerca de la avenida principal y trato cordial.",
-                fechaManualOpcional = obtenerFechaHoraHaceMinutos(120),
-                esDatoSemilla = true
-            )
-        }
-        if (estC != null) {
-            agregarEvaluacion(
-                gasolineraId = estC.id,
-                atencion = 5,
-                limpieza = 5,
-                rapidez = 5,
-                comentario = "Excelente atención, baños limpios y despacho inmediato.",
-                fechaManualOpcional = obtenerFechaHoraHaceMinutos(90),
-                esDatoSemilla = true
-            )
-            agregarEvaluacion(
-                gasolineraId = estC.id,
-                atencion = 5,
-                limpieza = 4,
-                rapidez = 5,
-                comentario = "Muy rápidos y atentos.",
-                fechaManualOpcional = obtenerFechaHoraHaceMinutos(30),
-                esDatoSemilla = true
-            )
-        }
-        if (estE != null) {
-            agregarEvaluacion(
-                gasolineraId = estE.id,
-                atencion = 3,
-                limpieza = 4,
-                rapidez = 4,
-                comentario = "Solo tienen gasolina regular pero atienden bien.",
-                fechaManualOpcional = obtenerFechaHoraHaceMinutos(240),
-                esDatoSemilla = true
-            )
-        }
-        if (estA != null) {
-            agregarReporteSaturacion(
-                gasolineraId = estA.id,
-                vehiculosEnEspera = 6,
-                esperaMinutos = 12,
-                fechaHoraManualOpcional = obtenerFechaHoraHaceMinutos(95),
-                esDatoSemilla = true
-            )
-            agregarReporteSaturacion(
-                gasolineraId = estA.id,
-                vehiculosEnEspera = 8,
-                esperaMinutos = 15,
-                fechaHoraManualOpcional = obtenerFechaHoraHaceMinutos(12),
-                esDatoSemilla = true
-            )
-        }
-        if (estB != null) {
-            agregarReporteSaturacion(
-                gasolineraId = estB.id,
-                vehiculosEnEspera = 4,
-                esperaMinutos = 3,
-                fechaHoraManualOpcional = obtenerFechaHoraHaceMinutos(20),
-                esDatoSemilla = true
-            )
-        }
-        if (estC != null) {
-            agregarReporteSaturacion(
-                gasolineraId = estC.id,
-                vehiculosEnEspera = 1,
-                esperaMinutos = 0,
-                fechaHoraManualOpcional = obtenerFechaHoraHaceMinutos(8),
-                esDatoSemilla = true
-            )
-        }
-        if (estD != null) {
-            agregarReporteSaturacion(
-                gasolineraId = estD.id,
-                vehiculosEnEspera = 2,
-                esperaMinutos = 2,
-                fechaHoraManualOpcional = obtenerFechaHoraHaceMinutos(45),
-                esDatoSemilla = true
-            )
-        }
-        if (estF != null) {
-            agregarReporteSaturacion(
-                gasolineraId = estF.id,
-                vehiculosEnEspera = 0,
-                esperaMinutos = 0,
-                fechaHoraManualOpcional = obtenerFechaHoraHaceMinutos(2880),
-                esDatoSemilla = true
-            )
+        val evs = listOf(
+            EvaluacionServicio(1, 1, 4, 3, 3, "Buen precio pero tardaron por la fila.", obtenerFechaHoraHaceMinutos(180), true),
+            EvaluacionServicio(2, 1, 4, 4, 3, "Personal amable.", obtenerFechaHoraHaceMinutos(60), true),
+            EvaluacionServicio(3, 2, 4, 4, 4, "Muy cerca de la avenida principal y trato cordial.", obtenerFechaHoraHaceMinutos(120), true),
+            EvaluacionServicio(4, 3, 5, 5, 5, "Excelente atención, baños limpios y despacho inmediato.", obtenerFechaHoraHaceMinutos(90), true),
+            EvaluacionServicio(5, 3, 5, 4, 5, "Muy rápidos y atentos.", obtenerFechaHoraHaceMinutos(30), true),
+            EvaluacionServicio(6, 5, 3, 4, 4, "Solo tienen gasolina regular pero atienden bien.", obtenerFechaHoraHaceMinutos(240), true)
+        )
+
+        val reps = listOf(
+            ReporteSaturacion(1, 1, 6, 12, obtenerFechaHoraHaceMinutos(95), true),
+            ReporteSaturacion(2, 1, 8, 15, obtenerFechaHoraHaceMinutos(12), true),
+            ReporteSaturacion(3, 2, 4, 3, obtenerFechaHoraHaceMinutos(20), true),
+            ReporteSaturacion(4, 3, 1, 0, obtenerFechaHoraHaceMinutos(8), true),
+            ReporteSaturacion(5, 4, 2, 2, obtenerFechaHoraHaceMinutos(45), true),
+            ReporteSaturacion(6, 6, 0, 0, obtenerFechaHoraHaceMinutos(2880), true)
+        )
+
+        synchronized(this) {
+            listaGasolineras.clear()
+            listaGasolineras.addAll(listOf(estA, estB, estC, estD, estE, estF))
+            listaEvaluaciones.clear()
+            listaEvaluaciones.addAll(evs)
+            listaReportes.clear()
+            listaReportes.addAll(reps)
+            siguienteIdGasolinera = 7
+            siguienteIdEvaluacion = 7
+            siguienteIdReporte = 7
         }
     }
 }

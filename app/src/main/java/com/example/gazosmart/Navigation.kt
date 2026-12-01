@@ -1,5 +1,6 @@
 package com.example.gazosmart
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -117,12 +118,37 @@ fun GazoSmartApp() {
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+                    val sistemaOscuro = isSystemInDarkTheme()
+                    val modoOscuroActivo = GasolineraRepository.modoOscuro ?: sistemaOscuro
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Modo oscuro",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Switch(
+                            checked = modoOscuroActivo,
+                            onCheckedChange = {
+                                GasolineraRepository.alternarModoOscuro(sistemaOscuro)
+                            }
+                        )
+                    }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
                     Column(
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Registros en memoria ($version):",
+                            text = "Registros guardados ($version):",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -159,10 +185,19 @@ fun GazoSmartApp() {
                         }
                     },
                     actions = {
+                        val sistemaOscuroBar = isSystemInDarkTheme()
+                        val esOscuroBar = GasolineraRepository.modoOscuro ?: sistemaOscuroBar
+                        TextButton(
+                            onClick = {
+                                GasolineraRepository.alternarModoOscuro(sistemaOscuroBar)
+                            }
+                        ) {
+                            Text(if (esOscuroBar) "Claro" else "Oscuro")
+                        }
                         IconButton(
                             onClick = {
                                 GasolineraRepository.restaurarDatosSemilla()
-                                mostrarSnackbar("Datos semilla restaurados en memoria.")
+                                mostrarSnackbar("Datos semilla restaurados.")
                             }
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = "Restaurar datos semilla")

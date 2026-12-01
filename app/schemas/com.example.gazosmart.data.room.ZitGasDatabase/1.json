@@ -1,0 +1,271 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "22427c3246fcc9c823a2926ffab1119f",
+    "entities": [
+      {
+        "tableName": "gasolineras",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `nombre` TEXT NOT NULL, `marca` TEXT NOT NULL, `direccion` TEXT NOT NULL, `municipio` TEXT NOT NULL, `precio_regular` REAL, `precio_premium` REAL, `precio_diesel` REAL, `distancia_desvio_ida_km` REAL NOT NULL, `activa` INTEGER NOT NULL, `es_dato_semilla` INTEGER NOT NULL, `place_id_cre` INTEGER, `cre_id` TEXT NOT NULL, `latitud` REAL, `longitud` REAL, `es_dato_api` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nombre",
+            "columnName": "nombre",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "marca",
+            "columnName": "marca",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "direccion",
+            "columnName": "direccion",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "municipio",
+            "columnName": "municipio",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "precioRegular",
+            "columnName": "precio_regular",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "precioPremium",
+            "columnName": "precio_premium",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "precioDiesel",
+            "columnName": "precio_diesel",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "distanciaDesvioIdaKm",
+            "columnName": "distancia_desvio_ida_km",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "activa",
+            "columnName": "activa",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "esDatoSemilla",
+            "columnName": "es_dato_semilla",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "placeIdCre",
+            "columnName": "place_id_cre",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "creId",
+            "columnName": "cre_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latitud",
+            "columnName": "latitud",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "longitud",
+            "columnName": "longitud",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "esDatoApi",
+            "columnName": "es_dato_api",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "evaluaciones_servicio",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `gasolinera_id` INTEGER NOT NULL, `atencion` INTEGER NOT NULL, `limpieza` INTEGER NOT NULL, `rapidez` INTEGER NOT NULL, `comentario` TEXT NOT NULL, `fecha` TEXT NOT NULL, `es_dato_semilla` INTEGER NOT NULL, FOREIGN KEY(`gasolinera_id`) REFERENCES `gasolineras`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gasolineraId",
+            "columnName": "gasolinera_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "atencion",
+            "columnName": "atencion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "limpieza",
+            "columnName": "limpieza",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rapidez",
+            "columnName": "rapidez",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "comentario",
+            "columnName": "comentario",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fecha",
+            "columnName": "fecha",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "esDatoSemilla",
+            "columnName": "es_dato_semilla",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_evaluaciones_servicio_gasolinera_id",
+            "unique": false,
+            "columnNames": [
+              "gasolinera_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_evaluaciones_servicio_gasolinera_id` ON `${TABLE_NAME}` (`gasolinera_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "gasolineras",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "gasolinera_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "reportes_saturacion",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `gasolinera_id` INTEGER NOT NULL, `vehiculos_en_espera` INTEGER NOT NULL, `espera_minutos` INTEGER NOT NULL, `fecha_hora` TEXT NOT NULL, `es_dato_semilla` INTEGER NOT NULL, FOREIGN KEY(`gasolinera_id`) REFERENCES `gasolineras`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "gasolineraId",
+            "columnName": "gasolinera_id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "vehiculosEnEspera",
+            "columnName": "vehiculos_en_espera",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "esperaMinutos",
+            "columnName": "espera_minutos",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fechaHora",
+            "columnName": "fecha_hora",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "esDatoSemilla",
+            "columnName": "es_dato_semilla",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_reportes_saturacion_gasolinera_id",
+            "unique": false,
+            "columnNames": [
+              "gasolinera_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_reportes_saturacion_gasolinera_id` ON `${TABLE_NAME}` (`gasolinera_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "gasolineras",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "gasolinera_id"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '22427c3246fcc9c823a2926ffab1119f')"
+    ]
+  }
+}

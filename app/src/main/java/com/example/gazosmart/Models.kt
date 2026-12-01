@@ -16,7 +16,8 @@ sealed class Pantalla(val titulo: String) {
 enum class OrigenDato(val etiqueta: String) {
     DATO_FICTICIO("Dato ficticio"),
     OBSERVACION_USUARIO("Observación del usuario"),
-    RESULTADO_CALCULADO("Resultado calculado")
+    RESULTADO_CALCULADO("Resultado calculado"),
+    DATO_API_CRE("API CRE (Oficial)")
 }
 enum class TipoCombustible(val etiqueta: String) {
     REGULAR("Regular"),
@@ -70,6 +71,13 @@ enum class CriterioRecomendacion(val titulo: String, val descripcion: String) {
         "Estación activa con menor espera según el último reporte."
     )
 }
+data class ConfiguracionUbicacion(
+    val nombreZona: String = "Zitácuaro, Mich.",
+    val latitud: Double = 19.4361,
+    val longitud: Double = -100.3574,
+    val radioKm: Double = 25.0
+)
+
 data class Gasolinera(
     val id: Int,
     val nombre: String,
@@ -81,10 +89,19 @@ data class Gasolinera(
     val precioDiesel: Double? = null,
     val distanciaDesvioIdaKm: Double,
     val activa: Boolean = true,
-    val esDatoSemilla: Boolean = false
+    val esDatoSemilla: Boolean = false,
+    val placeIdCre: Int? = null,
+    val creId: String = "",
+    val latitud: Double? = null,
+    val longitud: Double? = null,
+    val esDatoApi: Boolean = false
 ) {
     val origenDato: OrigenDato
-        get() = if (esDatoSemilla) OrigenDato.DATO_FICTICIO else OrigenDato.OBSERVACION_USUARIO
+        get() = when {
+            esDatoApi -> OrigenDato.DATO_API_CRE
+            esDatoSemilla -> OrigenDato.DATO_FICTICIO
+            else -> OrigenDato.OBSERVACION_USUARIO
+        }
     fun tieneAlMenosUnCombustibleValido(): Boolean {
         return (precioRegular != null && precioRegular > 0.0) ||
                 (precioPremium != null && precioPremium > 0.0) ||
