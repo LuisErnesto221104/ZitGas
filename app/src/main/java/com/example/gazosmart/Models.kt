@@ -1,7 +1,7 @@
 package com.example.gazosmart
 
 sealed class Pantalla(val titulo: String) {
-    data object Inicio : Pantalla("Inicio - GazoSmart")
+    data object Inicio : Pantalla("Inicio - ZitGas")
     data object Catalogo : Pantalla("Catálogo de Gasolineras")
     data class Detalle(val gasolineraId: Int) : Pantalla("Detalle de Estación")
     data class Formulario(val gasolineraId: Int? = null) : Pantalla(

@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GazoSmart"
+rootProject.name = "ZitGas"
 include(":app")

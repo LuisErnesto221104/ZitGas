@@ -78,7 +78,7 @@ fun GazoSmartApp() {
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                         Text(
-                            text = "GazoSmart",
+                            text = "ZitGas",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold
                         )
