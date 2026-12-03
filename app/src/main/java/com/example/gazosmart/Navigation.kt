@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
@@ -20,10 +21,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.gazosmart.data.sensors.SensoresDispositivoHelper
 import com.example.gazosmart.screens.*
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private data class OpcionMenuDrawer(
     val titulo: String,
@@ -55,8 +59,12 @@ fun GazoSmartApp() {
         }
     }
 
+    val context = LocalContext.current
+    val luxActual = SensoresDispositivoHelper.recordarLuxAmbiental(context).value
+
     val opcionesMenu = listOf(
         OpcionMenuDrawer("Inicio", Pantalla.Inicio, Icons.Default.Home),
+        OpcionMenuDrawer("Mapa y Distancias", Pantalla.Mapa(null), Icons.Default.LocationOn),
         OpcionMenuDrawer("Catálogo de Gasolineras", Pantalla.Catalogo, Icons.Default.Place),
         OpcionMenuDrawer("Registrar Gasolinera", Pantalla.Formulario(null), Icons.Default.Add),
         OpcionMenuDrawer("Precios y Rankings", Pantalla.ComparadorRankings, Icons.Default.Search),
@@ -93,6 +101,7 @@ fun GazoSmartApp() {
 
                     opcionesMenu.forEach { opcion ->
                         val seleccionado = when {
+                            opcion.destino is Pantalla.Mapa && pantallaActual is Pantalla.Mapa -> true
                             opcion.destino is Pantalla.Formulario && pantallaActual is Pantalla.Formulario -> true
                             opcion.destino is Pantalla.Catalogo && pantallaActual is Pantalla.Detalle -> true
                             else -> pantallaActual == opcion.destino
@@ -137,6 +146,34 @@ fun GazoSmartApp() {
                             checked = modoOscuroActivo,
                             onCheckedChange = {
                                 GasolineraRepository.alternarModoOscuro(sistemaOscuro)
+                            }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Auto-oscuro (Sensor Luz)",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (luxActual != null) "${luxActual.roundToInt()} lx (<25 lx activa oscuro)" else "Sin sensor de luz",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = GasolineraRepository.modoAutoSensorLuz,
+                            enabled = luxActual != null,
+                            onCheckedChange = { activo ->
+                                GasolineraRepository.cambiarModoAutoSensorLuz(activo)
                             }
                         )
                     }
@@ -238,6 +275,7 @@ fun GazoSmartApp() {
                             onEditarEstacion = { id -> pantallaActual = Pantalla.Formulario(id) },
                             onIrAEvaluaciones = { pantallaActual = Pantalla.ServicioEvaluaciones },
                             onIrASaturacion = { pantallaActual = Pantalla.SaturacionTiempos },
+                            onAbrirEnMapa = { id -> pantallaActual = Pantalla.Mapa(id) },
                             onMostrarMensaje = mostrarSnackbar
                         )
                     }
@@ -286,6 +324,14 @@ fun GazoSmartApp() {
                     is Pantalla.Recomendaciones -> {
                         PantallaRecomendaciones(
                             onVerDetalle = { id -> pantallaActual = Pantalla.Detalle(id) }
+                        )
+                    }
+
+                    is Pantalla.Mapa -> {
+                        PantallaMapa(
+                            gasolineraIdInicial = destino.gasolineraIdSeleccionada,
+                            onVerDetalle = { id -> pantallaActual = Pantalla.Detalle(id) },
+                            onMostrarMensaje = mostrarSnackbar
                         )
                     }
                 }

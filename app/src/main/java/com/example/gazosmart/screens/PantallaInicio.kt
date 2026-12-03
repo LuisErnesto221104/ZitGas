@@ -46,7 +46,10 @@ fun PantallaInicio(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        TarjetaSincronizacionCre(onMostrarMensaje = onMostrarMensaje)
+        TarjetaSincronizacionCre(
+            onAbrirMapa = { onNavegar(Pantalla.Mapa(null)) },
+            onMostrarMensaje = onMostrarMensaje
+        )
 
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -154,6 +157,7 @@ private fun ResumenCombustibleFila(
 
 @Composable
 private fun TarjetaSincronizacionCre(
+    onAbrirMapa: () -> Unit,
     onMostrarMensaje: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -353,6 +357,15 @@ private fun TarjetaSincronizacionCre(
                 ) {
                     Text(if (expandirConfig) "Ocultar" else "Coordenadas")
                 }
+            }
+
+            OutlinedButton(
+                onClick = onAbrirMapa,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Place, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Ver Mapa e Identificar Distancias")
             }
 
             if (expandirConfig) {

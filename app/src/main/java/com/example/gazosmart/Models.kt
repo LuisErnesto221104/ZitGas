@@ -12,6 +12,7 @@ sealed class Pantalla(val titulo: String) {
     data object SaturacionTiempos : Pantalla("Saturación y Espera")
     data object CalculadoraDesvios : Pantalla("Calculadora y Desvíos")
     data object Recomendaciones : Pantalla("Recomendaciones Explicables")
+    data class Mapa(val gasolineraIdSeleccionada: Int? = null) : Pantalla("Mapa y Distancias")
 }
 enum class OrigenDato(val etiqueta: String) {
     DATO_FICTICIO("Dato ficticio"),

@@ -64,6 +64,9 @@ object GasolineraRepository {
     var modoOscuro by mutableStateOf<Boolean?>(null)
         private set
 
+    var modoAutoSensorLuz by mutableStateOf(false)
+        private set
+
     fun inicializar(context: Context) {
         if (db != null) return
         val appContext = context.applicationContext
@@ -90,6 +93,7 @@ object GasolineraRepository {
         )
         ultimaSincronizacionApi = p.getString("ultima_sync_api", null)
         modoOscuro = if (p.contains("modo_oscuro")) p.getBoolean("modo_oscuro", false) else null
+        modoAutoSensorLuz = p.getBoolean("modo_auto_luz", false)
         configuracionUbicacion = ConfiguracionUbicacion(
             nombreZona = nombre,
             latitud = lat,
@@ -102,7 +106,16 @@ object GasolineraRepository {
         val actual = modoOscuro ?: sistemaOscuroActual
         val nuevo = !actual
         modoOscuro = nuevo
-        prefs?.edit()?.putBoolean("modo_oscuro", nuevo)?.apply()
+        modoAutoSensorLuz = false
+        prefs?.edit()
+            ?.putBoolean("modo_oscuro", nuevo)
+            ?.putBoolean("modo_auto_luz", false)
+            ?.apply()
+    }
+
+    fun cambiarModoAutoSensorLuz(activo: Boolean) {
+        modoAutoSensorLuz = activo
+        prefs?.edit()?.putBoolean("modo_auto_luz", activo)?.apply()
     }
 
     fun actualizarConfiguracionUbicacion(nueva: ConfiguracionUbicacion) {
@@ -174,10 +187,8 @@ object GasolineraRepository {
 
             mutex.withLock {
                 val dao = database.gasolineraDao()
-                // Quitamos datos ficticios semilla al traer datos reales
                 dao.eliminarDatosSemilla()
 
-                // Conservamos evaluaciones/reportes si ya existía esa estación por place_id_cre
                 val idsNuevos = estacionesApi.mapNotNull { it.placeIdCre }.toSet()
                 val existentesApi = dao.listar().filter { it.esDatoApi }
                 for (vieja in existentesApi) {

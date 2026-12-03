@@ -48,7 +48,7 @@ object UbicacionGpsHelper {
             )
         }
 
-        // 1) Intentar lectura fresca en Android 11+ (API 30+)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val proveedores = buildList {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -70,7 +70,7 @@ object UbicacionGpsHelper {
             }
         }
 
-        // 2) Fallback: mejor última ubicación conocida
+
         val mejorUltima = withContext(Dispatchers.IO) {
             obtenerMejorUltimaUbicacion(lm)
         }

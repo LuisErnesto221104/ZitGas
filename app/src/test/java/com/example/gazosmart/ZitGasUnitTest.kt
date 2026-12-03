@@ -3,6 +3,7 @@ package com.example.gazosmart
 import com.example.gazosmart.data.api.CreApiService
 import com.example.gazosmart.data.room.toDomain
 import com.example.gazosmart.data.room.toEntity
+import com.example.gazosmart.data.sensors.SensoresDispositivoHelper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -92,5 +93,18 @@ class ZitGasUnitTest {
         assertNull(
             GasolineraRepository.validarDatosGasolinera("Est", "Dir", "Mun", "23.5", "25.9", "", "1.2")
         )
+    }
+
+    @Test
+    fun sensoresHelper_rumboGeodesicoYCardinal() {
+        // Zitácuaro hacia CDMX (hacia el Este ~90°)
+        val rumboEste = SensoresDispositivoHelper.calcularRumboGrados(19.4361, -100.3574, 19.4326, -99.1332)
+        assertTrue("Rumbo esperado ~90°, obtenido $rumboEste", rumboEste in 85..95)
+        assertEquals("E", SensoresDispositivoHelper.direccionCardinal(rumboEste))
+
+        // Zitácuaro hacia Morelia (hacia el Oeste-Noroeste ~289°)
+        val rumboOeste = SensoresDispositivoHelper.calcularRumboGrados(19.4361, -100.3574, 19.7060, -101.1950)
+        assertTrue("Rumbo esperado ~289°, obtenido $rumboOeste", rumboOeste in 280..300)
+        assertEquals("O", SensoresDispositivoHelper.direccionCardinal(270))
     }
 }

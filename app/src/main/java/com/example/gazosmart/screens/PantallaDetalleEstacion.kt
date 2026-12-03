@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +24,7 @@ fun PantallaDetalleEstacion(
     onEditarEstacion: (Int) -> Unit,
     onIrAEvaluaciones: () -> Unit,
     onIrASaturacion: () -> Unit,
+    onAbrirEnMapa: (Int) -> Unit = {},
     onMostrarMensaje: (String) -> Unit
 ) {
     val estacion = GasolineraRepository.obtenerGasolineraPorId(gasolineraId)
@@ -124,6 +126,15 @@ fun PantallaDetalleEstacion(
                             onMostrarMensaje("Estado actualizado a ${if (nuevoEstado) "Activa" else "Inactiva"}.")
                         }
                     )
+                }
+
+                FilledTonalButton(
+                    onClick = { onAbrirEnMapa(estacion.id) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Place, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Ver en Mapa e identificar distancia")
                 }
             }
         }
