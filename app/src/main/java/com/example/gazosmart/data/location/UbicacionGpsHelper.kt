@@ -5,9 +5,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
 import android.os.CancellationSignal
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -17,6 +20,9 @@ import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
 object UbicacionGpsHelper {
+
+    private var locationManagerActivo: LocationManager? = null
+    private var listenerContinuo: LocationListener? = null
 
     fun tienePermisoUbicacion(context: Context): Boolean {
         val fine = ContextCompat.checkSelfPermission(
@@ -28,6 +34,73 @@ object UbicacionGpsHelper {
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
         return fine || coarse
+    }
+
+    @SuppressLint("MissingPermission")
+    fun iniciarRastreoContinuo(
+        context: Context,
+        minTiempoMs: Long = 4_000L,
+        minDistanciaM: Float = 8f,
+        onUbicacionCambiada: (Double, Double) -> Unit
+    ): Boolean {
+        if (!tienePermisoUbicacion(context)) return false
+        detenerRastreoContinuo()
+
+        val lm = context.applicationContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return false
+
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                val (lat, lon) = redondearCoordenadas(location.latitude, location.longitude)
+                onUbicacionCambiada(lat, lon)
+            }
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+        }
+
+        var registrado = false
+        val proveedores = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                lm.allProviders.contains(LocationManager.FUSED_PROVIDER)
+            ) {
+                add(LocationManager.FUSED_PROVIDER)
+            }
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+        }
+
+        for (prov in proveedores) {
+            val habilitado = runCatching { lm.isProviderEnabled(prov) }.getOrDefault(false)
+            if (habilitado || prov == LocationManager.FUSED_PROVIDER) {
+                runCatching {
+                    lm.requestLocationUpdates(prov, minTiempoMs, minDistanciaM, listener, Looper.getMainLooper())
+                    registrado = true
+                }
+            }
+        }
+
+        if (registrado) {
+            locationManagerActivo = lm
+            listenerContinuo = listener
+            obtenerMejorUltimaUbicacion(lm)?.let { ultima ->
+                val (lat, lon) = redondearCoordenadas(ultima.latitude, ultima.longitude)
+                onUbicacionCambiada(lat, lon)
+            }
+        }
+        return registrado
+    }
+
+    @SuppressLint("MissingPermission")
+    fun detenerRastreoContinuo() {
+        val lm = locationManagerActivo
+        val l = listenerContinuo
+        if (lm != null && l != null) {
+            runCatching { lm.removeUpdates(l) }
+        }
+        locationManagerActivo = null
+        listenerContinuo = null
     }
 
     @SuppressLint("MissingPermission")
@@ -47,7 +120,6 @@ object UbicacionGpsHelper {
                 IllegalStateException("El GPS está desactivado. Activa la ubicación del dispositivo.")
             )
         }
-
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val proveedores = buildList {
@@ -69,7 +141,6 @@ object UbicacionGpsHelper {
                 }
             }
         }
-
 
         val mejorUltima = withContext(Dispatchers.IO) {
             obtenerMejorUltimaUbicacion(lm)

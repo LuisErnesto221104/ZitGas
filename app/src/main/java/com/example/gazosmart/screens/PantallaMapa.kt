@@ -10,20 +10,24 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.gazosmart.*
 import com.example.gazosmart.data.api.CreApiService
+import com.example.gazosmart.data.api.OsrmRoutingService
 import com.example.gazosmart.data.location.UbicacionGpsHelper
 import com.example.gazosmart.data.sensors.SensoresDispositivoHelper
-import kotlinx.coroutines.launch
+import com.example.gazosmart.data.voice.VozAsistenteHelper
 import org.osmdroid.config.Configuration
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -32,7 +36,6 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import java.util.Locale
 import kotlin.math.cos
-import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -48,11 +51,11 @@ private data class EstacionUbicadaMapa(
 @Composable
 fun PantallaMapa(
     gasolineraIdInicial: Int? = null,
+    iniciarGuiadoAutomatico: Boolean = false,
     onVerDetalle: (Int) -> Unit,
     onMostrarMensaje: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     DisposableEffect(context) {
         Configuration.getInstance().userAgentValue = context.packageName
@@ -60,18 +63,14 @@ fun PantallaMapa(
     }
 
     val configUbicacion = GasolineraRepository.configuracionUbicacion
-    val gasolineras = GasolineraRepository.obtenerGasolineras().filter { it.activa }
+    val cercanas = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 40).filter { it.activa }
     val azimutBrujula = SensoresDispositivoHelper.recordarAzimutBrujula(context).value
-    val luxAmbiental = SensoresDispositivoHelper.recordarLuxAmbiental(context).value
 
-    var obteniendoGps by remember { mutableStateOf(false) }
-
-    val estacionesMapa = remember(gasolineras, configUbicacion) {
-        gasolineras.mapIndexed { idx, est ->
+    val estacionesMapa = remember(cercanas, configUbicacion) {
+        cercanas.mapIndexed { idx, est ->
             val (lat, lon) = if (est.latitud != null && est.longitud != null) {
                 est.latitud to est.longitud
             } else {
-                // Posición aproximada alrededor de la zona configurada para estaciones manuales/semilla
                 val anguloRad = Math.toRadians((idx * 65.0) % 360.0)
                 val deltaKm = est.distanciaDesvioIdaKm.coerceAtLeast(0.4)
                 val dLat = (deltaKm / 111.0) * cos(anguloRad)
@@ -101,107 +100,174 @@ fun PantallaMapa(
         }.sortedBy { it.distanciaDirectaKm }
     }
 
-    var idSeleccionado by remember(gasolineraIdInicial, estacionesMapa) {
-        mutableStateOf(
-            gasolineraIdInicial?.takeIf { id -> estacionesMapa.any { it.gasolinera.id == id } }
-                ?: estacionesMapa.firstOrNull()?.gasolinera?.id
-        )
+    var idSeleccionado by remember(gasolineraIdInicial) {
+        mutableStateOf(gasolineraIdInicial ?: estacionesMapa.firstOrNull()?.gasolinera?.id)
+    }
+
+    LaunchedEffect(estacionesMapa.size) {
+        if (idSeleccionado == null || estacionesMapa.none { it.gasolinera.id == idSeleccionado }) {
+            idSeleccionado = estacionesMapa.firstOrNull()?.gasolinera?.id
+        }
     }
 
     val seleccionada = estacionesMapa.firstOrNull { it.gasolinera.id == idSeleccionado }
         ?: estacionesMapa.firstOrNull()
 
-    fun actualizarPosicionGps() {
-        scope.launch {
-            obteniendoGps = true
-            val res = UbicacionGpsHelper.obtenerUbicacionActual(context)
-            obteniendoGps = false
-            res.fold(
-                onSuccess = { (lat, lon) ->
-                    GasolineraRepository.actualizarConfiguracionUbicacion(
-                        configUbicacion.copy(
-                            nombreZona = "Mi ubicación (GPS)",
-                            latitud = lat,
-                            longitud = lon
-                        )
-                    )
-                    onMostrarMensaje("Ubicación actualizada ($lat, $lon). Distancias recalculadas.")
-                },
-                onFailure = { err ->
-                    onMostrarMensaje(err.message ?: "No se pudo leer el GPS.")
-                }
+    var rutaActual by remember { mutableStateOf<RutaConduccion?>(null) }
+    var calculandoRuta by remember { mutableStateOf(false) }
+    var modoConduccionGuiada by remember(gasolineraIdInicial, iniciarGuiadoAutomatico) {
+        mutableStateOf(iniciarGuiadoAutomatico)
+    }
+    var pasoActualIdx by remember { mutableIntStateOf(0) }
+
+    // Calcular ruta gráfica real (OSRM con fallback geodésico) al seleccionar gasolinera
+    LaunchedEffect(seleccionada?.gasolinera?.id) {
+        val dest = seleccionada ?: return@LaunchedEffect
+        calculandoRuta = true
+        val ruta = OsrmRoutingService.calcularRutaConduccion(
+            latOrigen = configUbicacion.latitud,
+            lonOrigen = configUbicacion.longitud,
+            latDestino = dest.latitud,
+            lonDestino = dest.longitud,
+            nombreDestino = dest.gasolinera.nombre
+        )
+        rutaActual = ruta
+        pasoActualIdx = 0
+        calculandoRuta = false
+
+        if (modoConduccionGuiada && ruta.pasos.isNotEmpty()) {
+            VozAsistenteHelper.hablar(
+                "Ruta calculada hacia ${dest.gasolinera.nombre}, ${String.format(Locale.US, "%.1f", ruta.distanciaTotalKm)} kilómetros, tiempo estimado ${ruta.duracionMinutos} minutos. ${ruta.pasos.first().instruccion}",
+                forzar = true
             )
+        }
+    }
+
+    // Avance automático por voz conforme cambia la ubicación GPS en vivo
+    LaunchedEffect(configUbicacion.latitud, configUbicacion.longitud, modoConduccionGuiada) {
+        if (!modoConduccionGuiada) return@LaunchedEffect
+        val ruta = rutaActual ?: return@LaunchedEffect
+        if (pasoActualIdx < ruta.pasos.lastIndex) {
+            val siguientePaso = ruta.pasos[pasoActualIdx + 1]
+            val distAlPasoM = CreApiService.calcularDistanciaKm(
+                configUbicacion.latitud,
+                configUbicacion.longitud,
+                siguientePaso.latitud,
+                siguientePaso.longitud
+            ) * 1000.0
+            if (distAlPasoM <= 45.0) {
+                pasoActualIdx++
+                VozAsistenteHelper.hablar(ruta.pasos[pasoActualIdx].instruccion, forzar = true)
+            }
         }
     }
 
     val lanzadorPermiso = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permisos ->
-        val concedido = permisos[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+        val ok = permisos[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 permisos[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (concedido) actualizarPosicionGps()
-        else onMostrarMensaje("Permiso GPS denegado; usando coordenadas configuradas.")
+        if (ok) {
+            GasolineraRepository.activarRastreoGpsContinuo(context)
+            onMostrarMensaje("Rastreo GPS en vivo activado.")
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Barra superior informativa de sensores y GPS
-        Surface(
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Banner gráfico estilo Google Maps cuando la conducción guiada está activa
+        if (modoConduccionGuiada && seleccionada != null) {
+            val pasos = rutaActual?.pasos.orEmpty()
+            val pasoSeguro = pasos.getOrNull(pasoActualIdx.coerceIn(0, (pasos.size - 1).coerceAtLeast(0)))
+            Surface(
+                color = Color(0xFF15803D),
+                contentColor = Color.White,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Origen: ${configUbicacion.nombreZona}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    val infoSensores = buildList {
-                        add(String.format(Locale.US, "%.4f, %.4f", configUbicacion.latitud, configUbicacion.longitud))
-                        if (azimutBrujula != null) {
-                            add("Brújula: ${azimutBrujula}° ${SensoresDispositivoHelper.direccionCardinal(azimutBrujula)}")
-                        }
-                        if (luxAmbiental != null) {
-                            add("Luz: ${luxAmbiental.roundToInt()} lx")
-                        }
-                    }.joinToString(" • ")
-                    Text(
-                        text = infoSensores,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                FilledTonalButton(
-                    onClick = {
-                        if (UbicacionGpsHelper.tienePermisoUbicacion(context)) {
-                            actualizarPosicionGps()
-                        } else {
-                            lanzadorPermiso.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION
-                                )
-                            )
-                        }
-                    },
-                    enabled = !obteniendoGps,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(Icons.Default.Place, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (obteniendoGps) "GPS..." else "Mi GPS")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = pasoSeguro?.instruccion ?: "Dirígete hacia ${seleccionada.gasolinera.nombre}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = {
+                                modoConduccionGuiada = false
+                                VozAsistenteHelper.detenerHabla()
+                            }
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Finalizar guía", tint = Color.White)
+                        }
+                    }
+
+                    val distRutaTxt = rutaActual?.let { String.format(Locale.US, "%.1f km • ~%d min", it.distanciaTotalKm, it.duracionMinutos) }
+                        ?: formatearDistanciaMapa(seleccionada.distanciaDirectaKm)
+                    val brujulaTxt = azimutBrujula?.let { " • Rumbo actual: $it° ${SensoresDispositivoHelper.direccionCardinal(it)}" }.orEmpty()
+
+                    Text(
+                        text = "Destino: ${seleccionada.gasolinera.nombre} ($distRutaTxt)$brujulaTxt",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFDCFCE7)
+                    )
+
+                    if (pasos.size > 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    if (pasoActualIdx > 0) {
+                                        pasoActualIdx--
+                                        VozAsistenteHelper.hablar(pasos[pasoActualIdx].instruccion, forzar = true)
+                                    }
+                                },
+                                enabled = pasoActualIdx > 0
+                            ) {
+                                Text("< Paso ant.", color = Color.White)
+                            }
+                            TextButton(
+                                onClick = {
+                                    pasoSeguro?.let { VozAsistenteHelper.hablar(it.instruccion, forzar = true) }
+                                }
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+                                Text("Repetir voz (${pasoActualIdx + 1}/${pasos.size})", color = Color.White)
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (pasoActualIdx < pasos.lastIndex) {
+                                        pasoActualIdx++
+                                        VozAsistenteHelper.hablar(pasos[pasoActualIdx].instruccion, forzar = true)
+                                    }
+                                },
+                                enabled = pasoActualIdx < pasos.lastIndex
+                            ) {
+                                Text("Sig. paso >", color = Color.White)
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Mapa interactivo OpenStreetMap (OSMDroid)
+        if (calculandoRuta) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+
+        // Mapa interactivo con ruta trazada por calles
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -213,7 +279,7 @@ fun PantallaMapa(
                     MapView(ctx).apply {
                         setTileSource(TileSourceFactory.MAPNIK)
                         setMultiTouchControls(true)
-                        controller.setZoom(14.0)
+                        controller.setZoom(14.5)
                         controller.setCenter(GeoPoint(configUbicacion.latitud, configUbicacion.longitud))
                     }
                 },
@@ -222,16 +288,26 @@ fun PantallaMapa(
 
                     val puntoUsuario = GeoPoint(configUbicacion.latitud, configUbicacion.longitud)
 
-                    // Línea visual de distancia hacia la gasolinera seleccionada
-                    if (seleccionada != null) {
-                        val puntoDestino = GeoPoint(seleccionada.latitud, seleccionada.longitud)
-                        val linea = Polyline().apply {
-                            setPoints(listOf(puntoUsuario, puntoDestino))
-                            outlinePaint.color = AndroidColor.parseColor("#2563EB")
-                            outlinePaint.strokeWidth = 8f
-                            title = "Distancia: ${formatearDistanciaLegible(seleccionada.distanciaDirectaKm)}"
+                    // Trazo gráfico de la ruta real por calles (estilo Google Maps)
+                    val puntosRuta = rutaActual?.puntosPolilinea
+                    if (!puntosRuta.isNullOrEmpty()) {
+                        val poly = Polyline().apply {
+                            setPoints(puntosRuta.map { GeoPoint(it.first, it.second) })
+                            outlinePaint.color = if (modoConduccionGuiada) {
+                                AndroidColor.parseColor("#16A34A")
+                            } else {
+                                AndroidColor.parseColor("#2563EB")
+                            }
+                            outlinePaint.strokeWidth = 11f
                         }
-                        mapView.overlays.add(linea)
+                        mapView.overlays.add(poly)
+                    } else if (seleccionada != null) {
+                        val polyDirecta = Polyline().apply {
+                            setPoints(listOf(puntoUsuario, GeoPoint(seleccionada.latitud, seleccionada.longitud)))
+                            outlinePaint.color = AndroidColor.parseColor("#2563EB")
+                            outlinePaint.strokeWidth = 9f
+                        }
+                        mapView.overlays.add(polyDirecta)
                     }
 
                     // Marcador del usuario
@@ -239,164 +315,164 @@ fun PantallaMapa(
                         position = puntoUsuario
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                         title = "Tu ubicación (${configUbicacion.nombreZona})"
-                        snippet = String.format(Locale.US, "%.5f, %.5f", configUbicacion.latitud, configUbicacion.longitud)
                     }
                     mapView.overlays.add(markerUsuario)
 
-                    // Marcadores de gasolineras
+                    // Marcadores de las gasolineras más cercanas
                     estacionesMapa.forEach { item ->
-                        val puntoEst = GeoPoint(item.latitud, item.longitud)
-                        val esSel = seleccionada?.gasolinera?.id == item.gasolinera.id
-                        val markerEst = Marker(mapView).apply {
-                            position = puntoEst
+                        val esSel = item.gasolinera.id == seleccionada?.gasolinera?.id
+                        val m = Marker(mapView).apply {
+                            position = GeoPoint(item.latitud, item.longitud)
                             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
-                            title = "${item.gasolinera.nombre} (${formatearDistanciaLegible(item.distanciaDirectaKm)})"
-                            val regTxt = item.gasolinera.precioRegular?.let { "Reg: $${String.format(Locale.US, "%.2f", it)}" } ?: ""
-                            val premTxt = item.gasolinera.precioPremium?.let { "Prem: $${String.format(Locale.US, "%.2f", it)}" } ?: ""
+                            title = "${item.gasolinera.nombre} (${formatearDistanciaMapa(item.distanciaDirectaKm)})"
+                            val regTxt = item.gasolinera.precioRegular?.let { "Reg: $${String.format(Locale.US, "%.2f", it)}" }.orEmpty()
+                            val premTxt = item.gasolinera.precioPremium?.let { "Prem: $${String.format(Locale.US, "%.2f", it)}" }.orEmpty()
                             snippet = listOf(regTxt, premTxt).filter { it.isNotEmpty() }.joinToString(" | ")
-                            setOnMarkerClickListener { m, _ ->
+                            setOnMarkerClickListener { marker, _ ->
                                 idSeleccionado = item.gasolinera.id
-                                m.showInfoWindow()
+                                marker.showInfoWindow()
                                 true
                             }
                         }
-                        mapView.overlays.add(markerEst)
-                        if (esSel) {
-                            markerEst.showInfoWindow()
-                        }
+                        mapView.overlays.add(m)
+                        if (esSel) m.showInfoWindow()
                     }
 
-                    // Centrar suavemente entre el usuario y la estación seleccionada
-                    if (seleccionada != null) {
+                    if (modoConduccionGuiada) {
+                        mapView.controller.animateTo(puntoUsuario)
+                    } else if (seleccionada != null) {
                         val midLat = (configUbicacion.latitud + seleccionada.latitud) / 2.0
                         val midLon = (configUbicacion.longitud + seleccionada.longitud) / 2.0
                         mapView.controller.animateTo(GeoPoint(midLat, midLon))
-                    } else {
-                        mapView.controller.animateTo(puntoUsuario)
                     }
-
                     mapView.invalidate()
                 }
             )
         }
 
-        // Panel inferior: Identificación de Distancia y Navegación
-        if (estacionesMapa.isEmpty()) {
-            Card(
+        // Panel inferior: primero las más cercanas + botones Conducir en App y Abrir en Google Maps
+        Surface(
+            tonalElevation = 4.dp,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "No hay gasolineras activas para mostrar en el mapa. Sincroniza la API CRE desde Inicio.",
-                    modifier = Modifier.padding(14.dp),
-                    style = MaterialTheme.typography.bodyMedium
+                    text = "Gasolineras más cercanas a ti:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
                 )
-            }
-        } else {
-            Surface(
-                tonalElevation = 4.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
+
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "Estaciones por cercanía (${estacionesMapa.size}):",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        estacionesMapa.take(20).forEachIndexed { index, item ->
-                            FilterChip(
-                                selected = item.gasolinera.id == seleccionada?.gasolinera?.id,
-                                onClick = { idSeleccionado = item.gasolinera.id },
-                                label = {
-                                    Text(
-                                        "#${index + 1} ${item.gasolinera.nombre.take(18)} • ${formatearDistanciaLegible(item.distanciaDirectaKm)}"
-                                    )
-                                }
-                            )
-                        }
+                    estacionesMapa.take(20).forEachIndexed { index, item ->
+                        FilterChip(
+                            selected = item.gasolinera.id == seleccionada?.gasolinera?.id,
+                            onClick = { idSeleccionado = item.gasolinera.id },
+                            label = {
+                                Text("#${index + 1} ${item.gasolinera.nombre.take(16)} • ${formatearDistanciaMapa(item.distanciaDirectaKm)}")
+                            }
+                        )
                     }
+                }
 
-                    if (seleccionada != null) {
-                        val g = seleccionada.gasolinera
-                        val idaVueltaKm = seleccionada.distanciaDirectaKm * 2.0
-                        val minutosEstimados = max(1, ((seleccionada.distanciaDirectaKm / 35.0) * 60.0).roundToInt())
+                if (seleccionada != null) {
+                    val g = seleccionada.gasolinera
+                    val distMostrar = rutaActual?.let { String.format(Locale.US, "%.1f km por calle (~%d min)", it.distanciaTotalKm, it.duracionMinutos) }
+                        ?: "${formatearDistanciaMapa(seleccionada.distanciaDirectaKm)} (${seleccionada.direccionCardinal})"
 
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = g.nombre,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                TextButton(onClick = { onVerDetalle(g.id) }) {
+                                    Text("Detalle")
+                                }
+                            }
 
-                                Text(
-                                    text = "Distancia directa: ${formatearDistanciaLegible(seleccionada.distanciaDirectaKm)} • Ida y vuelta: ${String.format(Locale.US, "%.2f km", idaVueltaKm)}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            Text(
+                                text = "Distancia: $distMostrar",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
 
-                                Text(
-                                    text = "Rumbo: ${seleccionada.direccionCardinal} (${seleccionada.rumboGrados}°) • Tiempo est. urbano: ~$minutosEstimados min",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                            val precios = buildList {
+                                g.precioRegular?.let { add("Regular: $${String.format(Locale.US, "%.2f", it)}") }
+                                g.precioPremium?.let { add("Premium: $${String.format(Locale.US, "%.2f", it)}") }
+                                g.precioDiesel?.let { add("Diésel: $${String.format(Locale.US, "%.2f", it)}") }
+                            }.joinToString("  •  ")
+                            if (precios.isNotEmpty()) {
+                                Text(text = precios, style = MaterialTheme.typography.bodySmall)
+                            }
 
-                                val preciosResumen = buildList {
-                                    g.precioRegular?.let { add("Regular: $${String.format(Locale.US, "%.2f", it)}") }
-                                    g.precioPremium?.let { add("Premium: $${String.format(Locale.US, "%.2f", it)}") }
-                                    g.precioDiesel?.let { add("Diésel: $${String.format(Locale.US, "%.2f", it)}") }
-                                }.joinToString("  |  ")
-
-                                if (preciosResumen.isNotEmpty()) {
-                                    Text(
-                                        text = preciosResumen,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (!UbicacionGpsHelper.tienePermisoUbicacion(context)) {
+                                            lanzadorPermiso.launch(
+                                                arrayOf(
+                                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                                )
+                                            )
+                                        } else {
+                                            GasolineraRepository.activarRastreoGpsContinuo(context)
+                                        }
+                                        modoConduccionGuiada = true
+                                        pasoActualIdx = 0
+                                        val primerPaso = rutaActual?.pasos?.firstOrNull()?.instruccion
+                                            ?: "Dirígete hacia ${g.nombre}"
+                                        VozAsistenteHelper.hablar(
+                                            "Iniciando guía por voz hacia ${g.nombre}. $primerPaso",
+                                            forzar = true
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (modoConduccionGuiada) "Guiando (Voz)" else "Conducir (Voz)")
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                OutlinedButton(
+                                    onClick = {
+                                        abrirRutaEnGoogleMaps(
+                                            context = context,
+                                            lat = seleccionada.latitud,
+                                            lon = seleccionada.longitud,
+                                            nombre = g.nombre,
+                                            onError = onMostrarMensaje
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    OutlinedButton(
-                                        onClick = { onVerDetalle(g.id) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("Ver Detalle")
-                                    }
-                                    Button(
-                                        onClick = {
-                                            abrirNavegacionExterna(
-                                                context = context,
-                                                lat = seleccionada.latitud,
-                                                lon = seleccionada.longitud,
-                                                nombre = g.nombre,
-                                                onError = onMostrarMensaje
-                                            )
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("Ir con Google Maps")
-                                    }
+                                    Icon(Icons.Default.Place, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Google Maps")
                                 }
                             }
                         }
@@ -407,34 +483,33 @@ fun PantallaMapa(
     }
 }
 
-private fun formatearDistanciaLegible(distanciaKm: Double): String {
+fun formatearDistanciaMapa(distanciaKm: Double): String {
     return if (distanciaKm < 1.0) {
-        val metros = (distanciaKm * 1000.0).roundToInt()
-        "$metros m"
+        "${(distanciaKm * 1000.0).roundToInt()} m"
     } else {
         String.format(Locale.US, "%.2f km", distanciaKm)
     }
 }
 
-private fun abrirNavegacionExterna(
+fun abrirRutaEnGoogleMaps(
     context: android.content.Context,
     lat: Double,
     lon: Double,
     nombre: String,
     onError: (String) -> Unit
 ) {
-    val uriGeo = Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(nombre)})")
-    val intentMaps = Intent(Intent.ACTION_VIEW, uriGeo).apply {
+    val uriMaps = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon&travelmode=driving")
+    val intentMaps = Intent(Intent.ACTION_VIEW, uriMaps).apply {
+        setPackage("com.google.android.apps.maps")
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
         context.startActivity(intentMaps)
     } catch (_: Exception) {
-        val uriWeb = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lon")
         try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, uriWeb).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent(Intent.ACTION_VIEW, uriMaps).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: Exception) {
-            onError("No se encontró una aplicación de mapas o navegador.")
+            onError("No se encontró Google Maps o navegador instalado.")
         }
     }
 }

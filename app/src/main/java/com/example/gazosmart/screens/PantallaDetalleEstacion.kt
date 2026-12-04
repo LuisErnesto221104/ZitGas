@@ -5,9 +5,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.gazosmart.*
+import com.example.gazosmart.data.voice.VozAsistenteHelper
 
 @Composable
 fun PantallaDetalleEstacion(
@@ -25,10 +26,10 @@ fun PantallaDetalleEstacion(
     onIrAEvaluaciones: () -> Unit,
     onIrASaturacion: () -> Unit,
     onAbrirEnMapa: (Int) -> Unit = {},
+    onConducirEnMapa: (Int) -> Unit = {},
     onMostrarMensaje: (String) -> Unit
 ) {
     val estacion = GasolineraRepository.obtenerGasolineraPorId(gasolineraId)
-    var confirmarEliminacion by remember { mutableStateOf(false) }
 
     if (estacion == null) {
         Column(
@@ -39,7 +40,7 @@ fun PantallaDetalleEstacion(
         ) {
             EstadoVacioView(
                 titulo = "Estación no encontrada",
-                descripcion = "La estación solicitada no existe o fue eliminada del arreglo en memoria.",
+                descripcion = "La estación solicitada no se encontró en la base de datos.",
                 textoBotonAccion = "Volver al catálogo",
                 onAccion = onVolverACatalogo
             )
@@ -286,42 +287,35 @@ fun PantallaDetalleEstacion(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(
-                onClick = { onEditarEstacion(estacion.id) },
+            OutlinedButton(
+                onClick = { VozAsistenteHelper.explicarEstacionPorVoz(estacion.id) },
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Default.Edit, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Editar estación")
+                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Escuchar")
             }
 
             Button(
-                onClick = { confirmarEliminacion = true },
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                onClick = { onConducirEnMapa(estacion.id) },
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Default.Delete, contentDescription = null)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Eliminar")
+                Icon(Icons.Default.Place, contentDescription = null)
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Conducir")
             }
         }
-    }
 
-    if (confirmarEliminacion) {
-        DialogoConfirmarEliminacion(
-            gasolinera = estacion,
-            cantidadEvaluacionesAsociadas = evaluacionesEstacion.size,
-            cantidadReportesAsociados = todosReportesEstacion.size,
-            onConfirmar = {
-                confirmarEliminacion = false
-                GasolineraRepository.eliminarGasolineraEnCascada(estacion.id)
-                onMostrarMensaje("Estación '${estacion.nombre}' eliminada en cascada correctamente.")
-                onVolverACatalogo()
-            },
-            onCancelar = { confirmarEliminacion = false }
-        )
+        OutlinedButton(
+            onClick = { onEditarEstacion(estacion.id) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Edit, contentDescription = null)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Editar estación")
+        }
     }
 }
 

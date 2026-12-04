@@ -1,0 +1,48 @@
+# Estado de Cambios y Avance — ZitGas
+
+## 1. Cambios Realizados en esta Iteración
+
+1. **Eliminación de borrado de estaciones:**
+   - Se eliminó por completo la opción/botón de eliminar gasolineras y el diálogo de eliminación en cascada en `Components.kt`, `PantallaCatalogo.kt`, `PantallaDetalleEstacion.kt` y `GasolineraRepository.kt`.
+2. **Sin límite de 30 estaciones y descarga nacional completa de la API CRE:**
+   - Se eliminaron las restricciones antiguas de memoria (`MAX_GASOLINERAS = 30`, `MAX_EVALUACIONES`, `MAX_REPORTES`).
+   - `CreApiService.obtenerTodasLasGasolinerasCre()` y `GasolineraRepository.sincronizarTodasLasGasolinerasCre()` ahora descargan e insertan en bloque **todas las gasolineras con precios vigentes de México (~15,000 estaciones)** directamente en Room SQLite al iniciar la app si aún no están cargadas.
+3. **Comprobación continua de ubicación (GPS en todo momento):**
+   - `UbicacionGpsHelper.iniciarRastreoContinuo()` mantiene un `LocationListener` activo (`FUSED_PROVIDER` / `GPS_PROVIDER` / `NETWORK_PROVIDER`) que detecta movimientos automáticamente, recalcula en vivo las distancias a las estaciones y avanza los pasos de navegación.
+4. **Selección de ubicación por buscador de ciudad o Mini-Mapa (sin cajas de latitud/longitud):**
+   - Nuevo `CiudadGeocodingService.kt` con catálogo local de ciudades mexicanas + autocompletado en línea con OpenStreetMap Nominatim.
+   - Nuevo selector con **Mini-Mapa interactivo (`MapView` + `MapEventsOverlay`)** en `PantallaConfiguracion.kt` para elegir cualquier punto con un toque.
+5. **Gasolineras más cercanas primero + Conducción guiada (Gráfica y por Voz) + Botón Google Maps:**
+   - Todas las vistas priorizan primero las estaciones más cercanas a la posición actual.
+   - Nuevo `OsrmRoutingService.kt` + mejoras en `PantallaMapa.kt`: traza la **ruta real por calles** en el mapa, muestra un **banner superior estilo Google Maps** con cada maniobra, dicta las indicaciones por voz (`TextToSpeech`) y ofrece junto a él el botón directo **"Google Maps"** para abrir la ruta externa.
+6. **Registro de Vehículo e investigación de consumo (`km/L`) + Comparativa real Precio vs Distancia:**
+   - Nuevo `CatalogoVehiculosService.kt` y `PantallaMiVehiculo.kt`: permite registrar marca, modelo, año, combustible y litros de carga; incluye base de datos de vehículos comunes en México e investigación en línea vía API de `fueleconomy.gov` (conversión automática a `km/L` y litros por kilómetro).
+   - Calcula automáticamente qué estación conviene más descontando la gasolina consumida en el trayecto de ida y vuelta con el rendimiento real del vehículo registrado.
+7. **Consultas y respuestas 100% por Voz:**
+   - Nuevo `VozAsistenteHelper.kt` (`SpeechRecognizer` + `TextToSpeech` en español `es-MX`): permite preguntar por voz (desde el botón global **Voz** en la barra superior o desde Inicio) cuál está más cerca, cuál es más barata, cuál conviene más y por qué, cuánto gasta tu auto o pedir *"Llévame a la mejor opción"*, respondiendo todo con voz.
+8. **Home limpio centrado en el usuario y panel de Configuración separado:**
+   - Se eliminaron de `PantallaInicio.kt` y del menú lateral todos los contadores técnicos de registros/memoria.
+   - `PantallaInicio.kt` ahora muestra únicamente ubicación/auto activos, asistente de voz, tarjeta de **Mejor Opción Real para tu Auto** y la lista de **Gasolineras Más Cercanas** con botones rápidos para conducir o abrir Google Maps.
+   - Nueva `PantallaConfiguracion.kt` concentra ajustes de ubicación (buscador de ciudad / mini-mapa / rastreo continuo), voz, modo oscuro manual/automático por sensor de luz y actualización del catálogo nacional CRE.
+
+---
+
+## 2. Lo que ya está al 100%
+
+- [x] Eliminación total de botones y lógica de borrado de estaciones.
+- [x] Eliminación del límite de 30 estaciones y carga masiva nacional de la API oficial de la CRE (~15,000 estaciones) en Room SQLite.
+- [x] Rastreo continuo de ubicación GPS en tiempo real con recálculo automático de distancias.
+- [x] Buscador de ciudades con sugerencias autocompletadas y selección visual en Mini-Mapa (sin campos manuales de latitud/longitud).
+- [x] Ordenamiento automático poniendo primero las gasolineras más cercanas.
+- [x] Conducción guiada dentro de la app (polilínea por calles OSRM + banner gráfico paso a paso + indicaciones habladas por TTS) y botón directo a Google Maps.
+- [x] Registro de vehículo del usuario (marca, modelo, año, investigación de `km/L`) integrado con el cálculo de ahorro neto (precio por litro vs combustible gastado por distancia).
+- [x] Consultas por voz (`SpeechRecognizer`) y respuestas habladas (`TextToSpeech`) en toda la aplicación.
+- [x] Pantalla de Inicio limpia orientada al conductor y módulo independiente de Configuración.
+
+---
+
+## 3. Lo que falta / Mejoras Opcionales Futuras
+
+- [ ] **Pruebas de micrófono y GPS en calle con dispositivo físico:** en el emulador el audio de micrófono y movimiento GPS requieren simulación (por ello se incluyeron también chips/entrada rápida en el asistente y controles de paso en la guía); probar en celular físico permitirá validar el reconocimiento de voz en ambiente real con ruido vehicular.
+- [ ] **Recálculo automático de desvío si el conductor se sale de la ruta (Re-routing):** actualmente la ruta OSRM avanza los pasos conforme el GPS se acerca a cada maniobra; si el conductor toma una calle distinta, puede recalcular tocando nuevamente *Conducir*, quedando como mejora opcional el recálculo automático por desviación mayor a 100 metros.
+- [ ] **Sincronización en la nube multiusuario para evaluaciones y filas:** las reseñas de servicio y reportes de espera siguen siendo locales en SQLite; si en el futuro se desea compartir reportes entre distintos conductores en tiempo real, faltaría conectar un backend compartido (ej. Firebase/Supabase).

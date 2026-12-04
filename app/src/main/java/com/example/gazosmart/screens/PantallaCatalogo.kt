@@ -19,9 +19,11 @@ fun PantallaCatalogo(
     onVerDetalle: (Int) -> Unit,
     onAgregarNueva: () -> Unit,
     onEditarEstacion: (Int) -> Unit,
+    onConducirEstacion: (Int) -> Unit = {},
     onMostrarMensaje: (String) -> Unit
 ) {
-    val gasolineras = GasolineraRepository.obtenerGasolineras()
+    val todas = GasolineraRepository.obtenerGasolineras()
+    val cercanas = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 150)
     val evaluaciones = GasolineraRepository.obtenerEvaluaciones()
 
     var textoBusqueda by remember { mutableStateOf("") }
@@ -29,38 +31,41 @@ fun PantallaCatalogo(
     var filtroEstado by remember { mutableStateOf(FiltroEstado.TODAS) }
     var filtroSaturacion by remember { mutableStateOf(FiltroSaturacion.TODOS) }
 
-    var estacionParaEliminar by remember { mutableStateOf<Gasolinera?>(null) }
+    val baseConsulta = if (textoBusqueda.isBlank()) cercanas else todas
 
-    val promReg = CalculosEngine.calcularEstadisticasCombustible(gasolineras, TipoCombustible.REGULAR).precioPromedio
-    val promPrem = CalculosEngine.calcularEstadisticasCombustible(gasolineras, TipoCombustible.PREMIUM).precioPromedio
-    val promDie = CalculosEngine.calcularEstadisticasCombustible(gasolineras, TipoCombustible.DIESEL).precioPromedio
+    val promReg = CalculosEngine.calcularEstadisticasCombustible(cercanas, TipoCombustible.REGULAR).precioPromedio
+    val promPrem = CalculosEngine.calcularEstadisticasCombustible(cercanas, TipoCombustible.PREMIUM).precioPromedio
+    val promDie = CalculosEngine.calcularEstadisticasCombustible(cercanas, TipoCombustible.DIESEL).precioPromedio
 
-    val listaFiltrada = gasolineras.filter { g ->
-        val coincideTexto = textoBusqueda.isBlank() ||
-                g.nombre.contains(textoBusqueda.trim(), ignoreCase = true) ||
-                g.municipio.contains(textoBusqueda.trim(), ignoreCase = true)
+    val listaFiltrada = remember(baseConsulta, textoBusqueda, filtroCombustible, filtroEstado, filtroSaturacion) {
+        baseConsulta.filter { g ->
+            val coincideTexto = textoBusqueda.isBlank() ||
+                    g.nombre.contains(textoBusqueda.trim(), ignoreCase = true) ||
+                    g.marca.contains(textoBusqueda.trim(), ignoreCase = true) ||
+                    g.municipio.contains(textoBusqueda.trim(), ignoreCase = true)
 
-        val coincideCombustible = filtroCombustible == null || g.precioPorCombustible(filtroCombustible!!) != null
+            val coincideCombustible = filtroCombustible == null || g.precioPorCombustible(filtroCombustible!!) != null
 
-        val coincideEstado = when (filtroEstado) {
-            FiltroEstado.TODAS -> true
-            FiltroEstado.ACTIVAS -> g.activa
-            FiltroEstado.INACTIVAS -> !g.activa
-        }
+            val coincideEstado = when (filtroEstado) {
+                FiltroEstado.TODAS -> true
+                FiltroEstado.ACTIVAS -> g.activa
+                FiltroEstado.INACTIVAS -> !g.activa
+            }
 
-        val ultimoReporte = GasolineraRepository.obtenerUltimoReporteEstacion(g.id)
-        val coincideSaturacion = when (filtroSaturacion) {
-            FiltroSaturacion.TODOS -> true
-            FiltroSaturacion.SIN_REPORTE -> ultimoReporte == null
-            FiltroSaturacion.BAJA -> ultimoReporte != null &&
-                    CalculosEngine.clasificarSaturacion(ultimoReporte.vehiculosEnEspera) == NivelSaturacion.BAJA
-            FiltroSaturacion.MEDIA -> ultimoReporte != null &&
-                    CalculosEngine.clasificarSaturacion(ultimoReporte.vehiculosEnEspera) == NivelSaturacion.MEDIA
-            FiltroSaturacion.ALTA -> ultimoReporte != null &&
-                    CalculosEngine.clasificarSaturacion(ultimoReporte.vehiculosEnEspera) == NivelSaturacion.ALTA
-        }
+            val ultimoReporte = GasolineraRepository.obtenerUltimoReporteEstacion(g.id)
+            val coincideSaturacion = when (filtroSaturacion) {
+                FiltroSaturacion.TODOS -> true
+                FiltroSaturacion.SIN_REPORTE -> ultimoReporte == null
+                FiltroSaturacion.BAJA -> ultimoReporte != null &&
+                        CalculosEngine.clasificarSaturacion(ultimoReporte.vehiculosEnEspera) == NivelSaturacion.BAJA
+                FiltroSaturacion.MEDIA -> ultimoReporte != null &&
+                        CalculosEngine.clasificarSaturacion(ultimoReporte.vehiculosEnEspera) == NivelSaturacion.MEDIA
+                FiltroSaturacion.ALTA -> ultimoReporte != null &&
+                        CalculosEngine.clasificarSaturacion(ultimoReporte.vehiculosEnEspera) == NivelSaturacion.ALTA
+            }
 
-        coincideTexto && coincideCombustible && coincideEstado && coincideSaturacion
+            coincideTexto && coincideCombustible && coincideEstado && coincideSaturacion
+        }.take(200)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -73,7 +78,7 @@ fun PantallaCatalogo(
             OutlinedTextField(
                 value = textoBusqueda,
                 onValueChange = { textoBusqueda = it },
-                label = { Text("Buscar por nombre o municipio") },
+                label = { Text("Buscar gasolinera, marca o ciudad en México") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (textoBusqueda.isNotEmpty()) {
@@ -131,30 +136,26 @@ fun PantallaCatalogo(
             }
 
             Text(
-                text = "Mostrando ${listaFiltrada.size} de ${gasolineras.size} estaciones",
+                text = if (textoBusqueda.isBlank()) "Ordenadas de la más cercana a la más lejana (${listaFiltrada.size})"
+                       else "Resultados encontrados (${listaFiltrada.size})",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             if (listaFiltrada.isEmpty()) {
                 EstadoVacioView(
-                    titulo = if (gasolineras.isEmpty()) "El catálogo está vacío (0/30)" else "Sin coincidencias para los filtros",
-                    descripcion = if (gasolineras.isEmpty()) {
-                        "No hay estaciones registradas en el arreglo en memoria. Presione el botón '+' para agregar una estación o restaure los datos semilla en Inicio."
+                    titulo = if (GasolineraRepository.sincronizandoApi) "Descargando estaciones de la CRE..." else "Sin coincidencias",
+                    descripcion = if (GasolineraRepository.sincronizandoApi) {
+                        "Estamos descargando y guardando todas las estaciones del país en tu dispositivo."
                     } else {
-                        "Ninguna estación coincide con la búsqueda o los filtros seleccionados."
+                        "Ninguna estación coincide con la búsqueda o filtros seleccionados."
                     },
-                    textoBotonAccion = if (gasolineras.isEmpty()) "Restaurar datos semilla" else "Limpiar filtros",
+                    textoBotonAccion = if (!GasolineraRepository.sincronizandoApi) "Limpiar filtros" else null,
                     onAccion = {
-                        if (gasolineras.isEmpty()) {
-                            GasolineraRepository.restaurarDatosSemilla()
-                            onMostrarMensaje("Datos semilla restaurados.")
-                        } else {
-                            textoBusqueda = ""
-                            filtroCombustible = null
-                            filtroEstado = FiltroEstado.TODAS
-                            filtroSaturacion = FiltroSaturacion.TODOS
-                        }
+                        textoBusqueda = ""
+                        filtroCombustible = null
+                        filtroEstado = FiltroEstado.TODAS
+                        filtroSaturacion = FiltroSaturacion.TODOS
                     }
                 )
             } else {
@@ -178,7 +179,7 @@ fun PantallaCatalogo(
                             promedioDiesel = promDie,
                             onVerDetalle = { onVerDetalle(estacion.id) },
                             onEditar = { onEditarEstacion(estacion.id) },
-                            onEliminar = { estacionParaEliminar = estacion }
+                            onConducir = { onConducirEstacion(estacion.id) }
                         )
                     }
                 }
@@ -186,36 +187,12 @@ fun PantallaCatalogo(
         }
 
         FloatingActionButton(
-            onClick = {
-                if (GasolineraRepository.cantidadGasolineras >= GasolineraRepository.MAX_GASOLINERAS) {
-                    onMostrarMensaje("Capacidad máxima alcanzada (30/30 estaciones). No se permiten más registros.")
-                } else {
-                    onAgregarNueva()
-                }
-            },
+            onClick = onAgregarNueva,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
         ) {
             Icon(Icons.Default.Add, contentDescription = "Registrar estación")
         }
-    }
-
-    estacionParaEliminar?.let { est ->
-        val numEvs = GasolineraRepository.obtenerEvaluacionesPorEstacion(est.id).size
-        val numReps = GasolineraRepository.obtenerReportesPorEstacion(est.id).size
-        DialogoConfirmarEliminacion(
-            gasolinera = est,
-            cantidadEvaluacionesAsociadas = numEvs,
-            cantidadReportesAsociados = numReps,
-            onConfirmar = {
-                val nombreEliminada = est.nombre
-                val idEliminada = est.id
-                GasolineraRepository.eliminarGasolineraEnCascada(idEliminada)
-                estacionParaEliminar = null
-                onMostrarMensaje("Estación '$nombreEliminada' (#$idEliminada) y sus registros asociados fueron eliminados.")
-            },
-            onCancelar = { estacionParaEliminar = null }
-        )
     }
 }

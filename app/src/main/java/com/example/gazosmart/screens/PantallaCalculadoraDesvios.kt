@@ -17,25 +17,26 @@ import com.example.gazosmart.*
 fun PantallaCalculadoraDesvios(
     onMostrarMensaje: (String) -> Unit
 ) {
-    val gasolineras = GasolineraRepository.obtenerGasolineras()
+    val gasolineras = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 50)
+    val vehiculo = GasolineraRepository.vehiculoUsuario
 
-    var combustibleCarga by remember { mutableStateOf(TipoCombustible.REGULAR) }
+    var combustibleCarga by remember(vehiculo.combustiblePreferido) { mutableStateOf(vehiculo.combustiblePreferido) }
     val estacionesConCombustibleCarga = gasolineras.filter {
         it.activa && it.precioPorCombustible(combustibleCarga) != null
-    }
+    }.take(16)
     var estacionCargaId by remember(combustibleCarga, estacionesConCombustibleCarga.size) {
         mutableStateOf(estacionesConCombustibleCarga.firstOrNull()?.id)
     }
-    var litrosCargaTexto by remember { mutableStateOf("20") }
+    var litrosCargaTexto by remember(vehiculo.litrosHabitualesCarga) { mutableStateOf(vehiculo.litrosHabitualesCarga.toInt().toString()) }
     var errorCarga by remember { mutableStateOf<String?>(null) }
     var resultadoCargaMxn by remember {
-        val precioInicial = estacionesConCombustibleCarga.firstOrNull()?.precioPorCombustible(TipoCombustible.REGULAR)
-        mutableStateOf(precioInicial?.let { CalculosEngine.calcularCostoCarga(20.0, it) })
+        val precioInicial = estacionesConCombustibleCarga.firstOrNull()?.precioPorCombustible(vehiculo.combustiblePreferido)
+        mutableStateOf(precioInicial?.let { CalculosEngine.calcularCostoCarga(vehiculo.litrosHabitualesCarga, it) })
     }
 
-    var combustibleDesvio by remember { mutableStateOf(TipoCombustible.REGULAR) }
-    var litrosDesvioTexto by remember { mutableStateOf("20") }
-    var rendimientoTexto by remember { mutableStateOf("12") }
+    var combustibleDesvio by remember(vehiculo.combustiblePreferido) { mutableStateOf(vehiculo.combustiblePreferido) }
+    var litrosDesvioTexto by remember(vehiculo.litrosHabitualesCarga) { mutableStateOf(vehiculo.litrosHabitualesCarga.toInt().toString()) }
+    var rendimientoTexto by remember(vehiculo.rendimientoKmL) { mutableStateOf(vehiculo.rendimientoKmL.toString()) }
     var errorDesvio by remember { mutableStateOf<String?>(null) }
 
     val litrosDesvioVal = litrosDesvioTexto.trim().toDoubleOrNull()

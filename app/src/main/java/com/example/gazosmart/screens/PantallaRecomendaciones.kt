@@ -19,13 +19,14 @@ import com.example.gazosmart.*
 fun PantallaRecomendaciones(
     onVerDetalle: (Int) -> Unit
 ) {
-    val gasolineras = GasolineraRepository.obtenerGasolineras()
+    val gasolineras = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 60)
     val evaluaciones = GasolineraRepository.obtenerEvaluaciones()
+    val vehiculo = GasolineraRepository.vehiculoUsuario
 
     var criterioSeleccionado by remember { mutableStateOf(CriterioRecomendacion.MENOR_COSTO_ESTIMADO) }
-    var combustibleSeleccionado by remember { mutableStateOf(TipoCombustible.REGULAR) }
-    var litrosTexto by remember { mutableStateOf("20") }
-    var rendimientoTexto by remember { mutableStateOf("12") }
+    var combustibleSeleccionado by remember(vehiculo.combustiblePreferido) { mutableStateOf(vehiculo.combustiblePreferido) }
+    var litrosTexto by remember(vehiculo.litrosHabitualesCarga) { mutableStateOf(vehiculo.litrosHabitualesCarga.toInt().toString()) }
+    var rendimientoTexto by remember(vehiculo.rendimientoKmL) { mutableStateOf(vehiculo.rendimientoKmL.toString()) }
 
     val litros = litrosTexto.trim().toDoubleOrNull() ?: 0.0
     val rendimiento = rendimientoTexto.trim().toDoubleOrNull() ?: 0.0

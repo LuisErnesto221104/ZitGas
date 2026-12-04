@@ -1,5 +1,8 @@
 package com.example.gazosmart
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -10,24 +13,23 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.gazosmart.data.sensors.SensoresDispositivoHelper
+import com.example.gazosmart.data.voice.VozAsistenteHelper
 import com.example.gazosmart.screens.*
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private data class OpcionMenuDrawer(
     val titulo: String,
@@ -38,16 +40,12 @@ private data class OpcionMenuDrawer(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GazoSmartApp() {
+    val context = LocalContext.current
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
     var pantallaActual by remember { mutableStateOf<Pantalla>(Pantalla.Inicio) }
-
-    val version = GasolineraRepository.versionEstado
-    val totalGasolineras = GasolineraRepository.cantidadGasolineras
-    val totalEvaluaciones = GasolineraRepository.cantidadEvaluaciones
-    val totalReportes = GasolineraRepository.cantidadReportes
 
     val mostrarSnackbar: (String) -> Unit = { mensaje ->
         coroutineScope.launch {
@@ -59,19 +57,35 @@ fun GazoSmartApp() {
         }
     }
 
-    val context = LocalContext.current
-    val luxActual = SensoresDispositivoHelper.recordarLuxAmbiental(context).value
+    val lanzadorMicGlobal = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { ok ->
+        if (ok) {
+            VozAsistenteHelper.escucharConsulta(
+                context = context,
+                onResultado = { texto ->
+                    val resp = VozAsistenteHelper.procesarConsulta(texto) { dest -> pantallaActual = dest }
+                    mostrarSnackbar(resp)
+                },
+                onError = mostrarSnackbar
+            )
+        } else {
+            mostrarSnackbar("Permiso de micrófono no concedido.")
+        }
+    }
 
     val opcionesMenu = listOf(
         OpcionMenuDrawer("Inicio", Pantalla.Inicio, Icons.Default.Home),
-        OpcionMenuDrawer("Mapa y Distancias", Pantalla.Mapa(null), Icons.Default.LocationOn),
+        OpcionMenuDrawer("Mapa y Conducción", Pantalla.Mapa(null, false), Icons.Default.LocationOn),
+        OpcionMenuDrawer("Mi Vehículo", Pantalla.MiVehiculo, Icons.Default.Person),
         OpcionMenuDrawer("Catálogo de Gasolineras", Pantalla.Catalogo, Icons.Default.Place),
-        OpcionMenuDrawer("Registrar Gasolinera", Pantalla.Formulario(null), Icons.Default.Add),
         OpcionMenuDrawer("Precios y Rankings", Pantalla.ComparadorRankings, Icons.Default.Search),
+        OpcionMenuDrawer("Calculadora y Desvíos", Pantalla.CalculadoraDesvios, Icons.Default.Info),
         OpcionMenuDrawer("Servicio y Evaluaciones", Pantalla.ServicioEvaluaciones, Icons.Default.Star),
         OpcionMenuDrawer("Saturación y Espera", Pantalla.SaturacionTiempos, Icons.Default.Warning),
-        OpcionMenuDrawer("Calculadora y Desvíos", Pantalla.CalculadoraDesvios, Icons.Default.Settings),
-        OpcionMenuDrawer("Recomendaciones", Pantalla.Recomendaciones, Icons.Default.Info)
+        OpcionMenuDrawer("Recomendaciones", Pantalla.Recomendaciones, Icons.Default.Info),
+        OpcionMenuDrawer("Registrar Gasolinera", Pantalla.Formulario(null), Icons.Default.Add),
+        OpcionMenuDrawer("Configuración", Pantalla.Configuracion, Icons.Default.Settings)
     )
 
     ModalNavigationDrawer(
@@ -91,9 +105,9 @@ fun GazoSmartApp() {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Comparador local de gasolineras",
+                            text = GasolineraRepository.vehiculoUsuario.descripcionCorta,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
@@ -112,94 +126,10 @@ fun GazoSmartApp() {
                             label = { Text(opcion.titulo) },
                             selected = seleccionado,
                             onClick = {
-                                if (opcion.destino is Pantalla.Formulario &&
-                                    GasolineraRepository.cantidadGasolineras >= GasolineraRepository.MAX_GASOLINERAS
-                                ) {
-                                    mostrarSnackbar("Capacidad agotada (30/30 estaciones). Elimine una estación primero.")
-                                } else {
-                                    pantallaActual = opcion.destino
-                                }
+                                pantallaActual = opcion.destino
                                 coroutineScope.launch { drawerState.close() }
                             },
                             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                    val sistemaOscuro = isSystemInDarkTheme()
-                    val modoOscuroActivo = GasolineraRepository.modoOscuro ?: sistemaOscuro
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Modo oscuro",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Switch(
-                            checked = modoOscuroActivo,
-                            onCheckedChange = {
-                                GasolineraRepository.alternarModoOscuro(sistemaOscuro)
-                            }
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Auto-oscuro (Sensor Luz)",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (luxActual != null) "${luxActual.roundToInt()} lx (<25 lx activa oscuro)" else "Sin sensor de luz",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = GasolineraRepository.modoAutoSensorLuz,
-                            enabled = luxActual != null,
-                            onCheckedChange = { activo ->
-                                GasolineraRepository.cambiarModoAutoSensorLuz(activo)
-                            }
-                        )
-                    }
-
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-                    Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "Registros guardados ($version):",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "• Gasolineras: $totalGasolineras / ${GasolineraRepository.MAX_GASOLINERAS}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = "• Evaluaciones: $totalEvaluaciones / ${GasolineraRepository.MAX_EVALUACIONES}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = "• Reportes: $totalReportes / ${GasolineraRepository.MAX_REPORTES}",
-                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
@@ -218,10 +148,33 @@ fun GazoSmartApp() {
                     },
                     navigationIcon = {
                         IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
-                            Icon(Icons.Default.Menu, contentDescription = "Abrir menú de navegación")
+                            Icon(Icons.Default.Menu, contentDescription = "Abrir menú")
                         }
                     },
                     actions = {
+                        TextButton(
+                            onClick = {
+                                if (VozAsistenteHelper.tienePermisoMicrofono(context)) {
+                                    VozAsistenteHelper.escucharConsulta(
+                                        context = context,
+                                        onResultado = { texto ->
+                                            val resp = VozAsistenteHelper.procesarConsulta(texto) { dest ->
+                                                pantallaActual = dest
+                                            }
+                                            mostrarSnackbar(resp)
+                                        },
+                                        onError = mostrarSnackbar
+                                    )
+                                } else {
+                                    lanzadorMicGlobal.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(if (VozAsistenteHelper.escuchando) "..." else "Voz")
+                        }
+
                         val sistemaOscuroBar = isSystemInDarkTheme()
                         val esOscuroBar = GasolineraRepository.modoOscuro ?: sistemaOscuroBar
                         TextButton(
@@ -230,14 +183,6 @@ fun GazoSmartApp() {
                             }
                         ) {
                             Text(if (esOscuroBar) "Claro" else "Oscuro")
-                        }
-                        IconButton(
-                            onClick = {
-                                GasolineraRepository.restaurarDatosSemilla()
-                                mostrarSnackbar("Datos semilla restaurados.")
-                            }
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Restaurar datos semilla")
                         }
                     }
                 )
@@ -264,6 +209,7 @@ fun GazoSmartApp() {
                             onVerDetalle = { id -> pantallaActual = Pantalla.Detalle(id) },
                             onAgregarNueva = { pantallaActual = Pantalla.Formulario(null) },
                             onEditarEstacion = { id -> pantallaActual = Pantalla.Formulario(id) },
+                            onConducirEstacion = { id -> pantallaActual = Pantalla.Mapa(id, iniciarGuiado = true) },
                             onMostrarMensaje = mostrarSnackbar
                         )
                     }
@@ -275,7 +221,8 @@ fun GazoSmartApp() {
                             onEditarEstacion = { id -> pantallaActual = Pantalla.Formulario(id) },
                             onIrAEvaluaciones = { pantallaActual = Pantalla.ServicioEvaluaciones },
                             onIrASaturacion = { pantallaActual = Pantalla.SaturacionTiempos },
-                            onAbrirEnMapa = { id -> pantallaActual = Pantalla.Mapa(id) },
+                            onAbrirEnMapa = { id -> pantallaActual = Pantalla.Mapa(id, iniciarGuiado = false) },
+                            onConducirEnMapa = { id -> pantallaActual = Pantalla.Mapa(id, iniciarGuiado = true) },
                             onMostrarMensaje = mostrarSnackbar
                         )
                     }
@@ -330,7 +277,20 @@ fun GazoSmartApp() {
                     is Pantalla.Mapa -> {
                         PantallaMapa(
                             gasolineraIdInicial = destino.gasolineraIdSeleccionada,
+                            iniciarGuiadoAutomatico = destino.iniciarGuiado,
                             onVerDetalle = { id -> pantallaActual = Pantalla.Detalle(id) },
+                            onMostrarMensaje = mostrarSnackbar
+                        )
+                    }
+
+                    is Pantalla.MiVehiculo -> {
+                        PantallaMiVehiculo(
+                            onMostrarMensaje = mostrarSnackbar
+                        )
+                    }
+
+                    is Pantalla.Configuracion -> {
+                        PantallaConfiguracion(
                             onMostrarMensaje = mostrarSnackbar
                         )
                     }

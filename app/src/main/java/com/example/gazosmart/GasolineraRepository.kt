@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.example.gazosmart.data.api.CreApiService
+import com.example.gazosmart.data.location.UbicacionGpsHelper
 import com.example.gazosmart.data.room.ZitGasDatabase
 import com.example.gazosmart.data.room.ZitGasDatabaseProvider
 import com.example.gazosmart.data.room.toDomain
@@ -22,15 +23,14 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 object GasolineraRepository {
-    const val MAX_GASOLINERAS = 30
-    const val MAX_EVALUACIONES = 100
-    const val MAX_REPORTES = 100
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
 
+    private var appContextRef: Context? = null
     private var db: ZitGasDatabase? = null
     private var prefs: SharedPreferences? = null
 
@@ -38,9 +38,9 @@ object GasolineraRepository {
     private val listaEvaluaciones = mutableListOf<EvaluacionServicio>()
     private val listaReportes = mutableListOf<ReporteSaturacion>()
 
-    val cantidadGasolineras: Int get() = listaGasolineras.size
-    val cantidadEvaluaciones: Int get() = listaEvaluaciones.size
-    val cantidadReportes: Int get() = listaReportes.size
+    val cantidadGasolineras: Int get() = synchronized(this) { listaGasolineras.size }
+    val cantidadEvaluaciones: Int get() = synchronized(this) { listaEvaluaciones.size }
+    val cantidadReportes: Int get() = synchronized(this) { listaReportes.size }
 
     private var siguienteIdGasolinera: Int = 1
     private var siguienteIdEvaluacion: Int = 1
@@ -50,6 +50,15 @@ object GasolineraRepository {
         private set
 
     var configuracionUbicacion by mutableStateOf(ConfiguracionUbicacion())
+        private set
+
+    var vehiculoUsuario by mutableStateOf(VehiculoUsuario())
+        private set
+
+    var rastreoUbicacionContinuo by mutableStateOf(true)
+        private set
+
+    var respuestasPorVozActivas by mutableStateOf(true)
         private set
 
     var sincronizandoApi by mutableStateOf(false)
@@ -70,18 +79,23 @@ object GasolineraRepository {
     fun inicializar(context: Context) {
         if (db != null) return
         val appContext = context.applicationContext
+        appContextRef = appContext
         db = ZitGasDatabaseProvider.obtener(appContext)
         prefs = appContext.getSharedPreferences("zitgas_config", Context.MODE_PRIVATE)
-        cargarConfiguracionUbicacion()
+        cargarPreferencias()
+
+        if (rastreoUbicacionContinuo && UbicacionGpsHelper.tienePermisoUbicacion(appContext)) {
+            activarRastreoGpsContinuo(appContext)
+        }
 
         scope.launch {
-            cargarDesdeRoomOSemilla()
+            cargarDesdeRoomYDescargarTodoSiFalta()
         }
     }
 
-    private fun cargarConfiguracionUbicacion() {
+    private fun cargarPreferencias() {
         val p = prefs ?: return
-        val nombre = p.getString("zona_nombre", "Zitácuaro, Mich.") ?: "Zitácuaro, Mich."
+        val nombre = p.getString("zona_nombre", "Heroica Zitácuaro, Michoacán") ?: "Heroica Zitácuaro, Michoacán"
         val lat = java.lang.Double.longBitsToDouble(
             p.getLong("zona_lat", java.lang.Double.doubleToRawLongBits(19.4361))
         )
@@ -94,12 +108,84 @@ object GasolineraRepository {
         ultimaSincronizacionApi = p.getString("ultima_sync_api", null)
         modoOscuro = if (p.contains("modo_oscuro")) p.getBoolean("modo_oscuro", false) else null
         modoAutoSensorLuz = p.getBoolean("modo_auto_luz", false)
+        rastreoUbicacionContinuo = p.getBoolean("rastreo_continuo", true)
+        respuestasPorVozActivas = p.getBoolean("voz_activa", true)
+
+        val vMarca = p.getString("veh_marca", "Nissan") ?: "Nissan"
+        val vModelo = p.getString("veh_modelo", "Versa") ?: "Versa"
+        val vAnio = p.getInt("veh_anio", 2022)
+        val vKmL = java.lang.Double.longBitsToDouble(
+            p.getLong("veh_kml", java.lang.Double.doubleToRawLongBits(16.5))
+        )
+        val vTanque = java.lang.Double.longBitsToDouble(
+            p.getLong("veh_tanque", java.lang.Double.doubleToRawLongBits(41.0))
+        )
+        val vLitros = java.lang.Double.longBitsToDouble(
+            p.getLong("veh_litros", java.lang.Double.doubleToRawLongBits(25.0))
+        )
+        val vCombStr = p.getString("veh_comb", TipoCombustible.REGULAR.name) ?: TipoCombustible.REGULAR.name
+        val vComb = runCatching { TipoCombustible.valueOf(vCombStr) }.getOrDefault(TipoCombustible.REGULAR)
+
+        vehiculoUsuario = VehiculoUsuario(
+            marca = vMarca,
+            modelo = vModelo,
+            anio = vAnio,
+            rendimientoKmL = vKmL,
+            capacidadTanqueLitros = vTanque,
+            combustiblePreferido = vComb,
+            litrosHabitualesCarga = vLitros
+        )
+
         configuracionUbicacion = ConfiguracionUbicacion(
             nombreZona = nombre,
             latitud = lat,
             longitud = lon,
             radioKm = radio
         )
+    }
+
+    fun guardarVehiculoUsuario(nuevo: VehiculoUsuario) {
+        vehiculoUsuario = nuevo
+        prefs?.edit()?.apply {
+            putString("veh_marca", nuevo.marca)
+            putString("veh_modelo", nuevo.modelo)
+            putInt("veh_anio", nuevo.anio)
+            putLong("veh_kml", java.lang.Double.doubleToRawLongBits(nuevo.rendimientoKmL))
+            putLong("veh_tanque", java.lang.Double.doubleToRawLongBits(nuevo.capacidadTanqueLitros))
+            putLong("veh_litros", java.lang.Double.doubleToRawLongBits(nuevo.litrosHabitualesCarga))
+            putString("veh_comb", nuevo.combustiblePreferido.name)
+            apply()
+        }
+        notificarCambio()
+    }
+
+    fun cambiarRespuestasPorVoz(activas: Boolean) {
+        respuestasPorVozActivas = activas
+        prefs?.edit()?.putBoolean("voz_activa", activas)?.apply()
+    }
+
+    fun activarRastreoGpsContinuo(context: Context = appContextRef ?: throw IllegalStateException("Sin contexto")): Boolean {
+        rastreoUbicacionContinuo = true
+        prefs?.edit()?.putBoolean("rastreo_continuo", true)?.apply()
+        return UbicacionGpsHelper.iniciarRastreoContinuo(context) { lat, lon ->
+            val anterior = configuracionUbicacion
+            val cambioMetros = CreApiService.calcularDistanciaKm(anterior.latitud, anterior.longitud, lat, lon) * 1000.0
+            if (cambioMetros >= 8.0 || anterior.nombreZona != "Ubicación GPS en vivo") {
+                actualizarConfiguracionUbicacionInterna(
+                    anterior.copy(
+                        nombreZona = "Ubicación GPS en vivo",
+                        latitud = lat,
+                        longitud = lon
+                    )
+                )
+            }
+        }
+    }
+
+    fun desactivarRastreoGpsContinuo() {
+        rastreoUbicacionContinuo = false
+        prefs?.edit()?.putBoolean("rastreo_continuo", false)?.apply()
+        UbicacionGpsHelper.detenerRastreoContinuo()
     }
 
     fun alternarModoOscuro(sistemaOscuroActual: Boolean) {
@@ -118,7 +204,14 @@ object GasolineraRepository {
         prefs?.edit()?.putBoolean("modo_auto_luz", activo)?.apply()
     }
 
-    fun actualizarConfiguracionUbicacion(nueva: ConfiguracionUbicacion) {
+    fun actualizarConfiguracionUbicacion(nueva: ConfiguracionUbicacion, pausarGpsContinuo: Boolean = false) {
+        if (pausarGpsContinuo) {
+            desactivarRastreoGpsContinuo()
+        }
+        actualizarConfiguracionUbicacionInterna(nueva)
+    }
+
+    private fun actualizarConfiguracionUbicacionInterna(nueva: ConfiguracionUbicacion) {
         configuracionUbicacion = nueva
         prefs?.edit()?.apply {
             putString("zona_nombre", nueva.nombreZona)
@@ -127,25 +220,70 @@ object GasolineraRepository {
             putLong("zona_radio", java.lang.Double.doubleToRawLongBits(nueva.radioKm))
             apply()
         }
+        scope.launch {
+            recalcularDistanciasSegunUbicacion(nueva)
+            withContext(Dispatchers.Main) {
+                notificarCambio()
+            }
+        }
     }
 
-    private suspend fun cargarDesdeRoomOSemilla() {
-        val database = db ?: return
-        mutex.withLock {
-            val gasDb = database.gasolineraDao().listar().map { it.toDomain() }
-            if (gasDb.isEmpty()) {
-                cargarDatosSemillaEnRoom(database)
+    private fun recalcularDistanciasSegunUbicacion(config: ConfiguracionUbicacion) {
+        synchronized(this) {
+            for (i in listaGasolineras.indices) {
+                val g = listaGasolineras[i]
+                if (g.latitud != null && g.longitud != null) {
+                    val dist = CreApiService.calcularDistanciaKm(
+                        config.latitud,
+                        config.longitud,
+                        g.latitud,
+                        g.longitud
+                    )
+                    val red = (dist * 100.0).roundToInt() / 100.0
+                    listaGasolineras[i] = g.copy(distanciaDesvioIdaKm = red)
+                }
             }
-            refrescarCacheDesdeRoom(database)
+            listaGasolineras.sortBy { it.distanciaDesvioIdaKm }
+        }
+    }
+
+    private suspend fun cargarDesdeRoomYDescargarTodoSiFalta() {
+        val database = db ?: return
+        var necesitaDescargaCompleta = false
+        mutex.withLock {
+            val gasDb = database.gasolineraDao().listar()
+            if (gasDb.isEmpty()) {
+                necesitaDescargaCompleta = true
+            } else {
+                // Si aún tiene menos de 200 estaciones (ej. solo semilla previa), descargamos todo el país
+                if (gasDb.count { it.esDatoApi } < 200) {
+                    necesitaDescargaCompleta = true
+                }
+                refrescarCacheDesdeRoom(database)
+            }
         }
         withContext(Dispatchers.Main) {
             roomInicializado = true
             notificarCambio()
         }
+
+        if (necesitaDescargaCompleta) {
+            sincronizarTodasLasGasolinerasCre()
+        }
     }
 
     private suspend fun refrescarCacheDesdeRoom(database: ZitGasDatabase) {
-        val gas = database.gasolineraDao().listar().map { it.toDomain() }
+        val cfg = configuracionUbicacion
+        val gas = database.gasolineraDao().listar().map { entity ->
+            val dom = entity.toDomain()
+            if (dom.latitud != null && dom.longitud != null) {
+                val dist = CreApiService.calcularDistanciaKm(cfg.latitud, cfg.longitud, dom.latitud, dom.longitud)
+                dom.copy(distanciaDesvioIdaKm = (dist * 100.0).roundToInt() / 100.0)
+            } else {
+                dom
+            }
+        }.sortedBy { it.distanciaDesvioIdaKm }
+
         val evs = database.evaluacionServicioDao().listar().map { it.toDomain() }
         val reps = database.reporteSaturacionDao().listar().map { it.toDomain() }
 
@@ -163,7 +301,10 @@ object GasolineraRepository {
         }
     }
 
-    suspend fun sincronizarConApiCre(
+    /**
+     * Descarga y guarda de una sola vez TODAS las estaciones con precios de México (~15,000) en Room.
+     */
+    suspend fun sincronizarTodasLasGasolinerasCre(
         config: ConfiguracionUbicacion = configuracionUbicacion
     ): Result<Int> {
         val database = db
@@ -174,41 +315,31 @@ object GasolineraRepository {
         }
 
         return try {
-            actualizarConfiguracionUbicacion(config)
-            val estacionesApi = CreApiService.obtenerGasolinerasCercanas(config)
-
-            if (estacionesApi.isEmpty()) {
-                return Result.failure(
-                    IllegalStateException(
-                        "No se encontraron gasolineras con precios en un radio de ${config.radioKm} km. Intenta aumentar el radio."
-                    )
-                )
+            val todasApi = CreApiService.obtenerTodasLasGasolinerasCre(config)
+            if (todasApi.isEmpty()) {
+                return Result.failure(IllegalStateException("La API de la CRE no devolvió estaciones válidas."))
             }
 
             mutex.withLock {
                 val dao = database.gasolineraDao()
                 dao.eliminarDatosSemilla()
 
-                val idsNuevos = estacionesApi.mapNotNull { it.placeIdCre }.toSet()
-                val existentesApi = dao.listar().filter { it.esDatoApi }
-                for (vieja in existentesApi) {
-                    if (vieja.placeIdCre == null || vieja.placeIdCre !in idsNuevos) {
-                        dao.eliminarPorId(vieja.id)
+                val existentesPorPlaceId = dao.listar()
+                    .filter { it.placeIdCre != null }
+                    .associateBy { it.placeIdCre!! }
+
+                val loteEntidades = todasApi.map { nueva ->
+                    val previa = nueva.placeIdCre?.let { existentesPorPlaceId[it] }
+                    if (previa != null) {
+                        nueva.copy(id = previa.id, activa = previa.activa).toEntity()
+                    } else {
+                        nueva.toEntity()
                     }
                 }
 
-                for (est in estacionesApi) {
-                    val existente = est.placeIdCre?.let { dao.buscarPorPlaceIdCre(it) }
-                    if (existente != null) {
-                        dao.actualizar(
-                            est.copy(
-                                id = existente.id,
-                                activa = existente.activa
-                            ).toEntity()
-                        )
-                    } else {
-                        dao.insertar(est.toEntity())
-                    }
+                // Inserción masiva por bloques para máxima velocidad en SQLite
+                loteEntidades.chunked(1500).forEach { bloque ->
+                    dao.insertarTodas(bloque)
                 }
 
                 refrescarCacheDesdeRoom(database)
@@ -222,7 +353,7 @@ object GasolineraRepository {
                 notificarCambio()
             }
 
-            Result.success(estacionesApi.size)
+            Result.success(todasApi.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -232,6 +363,13 @@ object GasolineraRepository {
                 sincronizandoApi = false
             }
         }
+    }
+
+    suspend fun sincronizarConApiCre(
+        config: ConfiguracionUbicacion = configuracionUbicacion
+    ): Result<Int> {
+        actualizarConfiguracionUbicacionInterna(config)
+        return sincronizarTodasLasGasolinerasCre(config)
     }
 
     private fun notificarCambio() {
@@ -249,9 +387,29 @@ object GasolineraRepository {
         return formato.format(Date(tiempoMs))
     }
 
+    /**
+     * Devuelve las estaciones ordenadas de la más cercana a la más lejana.
+     */
     fun obtenerGasolineras(): List<Gasolinera> {
         val lecturaReactiva = versionEstado
         return synchronized(this) { listaGasolineras.toList() }
+    }
+
+    /**
+     * Devuelve las estaciones dentro del radio configurado (o las N más cercanas si no hay en ese radio),
+     * siempre poniendo primero las más cercanas al usuario.
+     */
+    fun obtenerGasolinerasCercanas(
+        radioKm: Double = configuracionUbicacion.radioKm,
+        maxMostrar: Int = 80
+    ): List<Gasolinera> {
+        val todas = obtenerGasolineras()
+        val enRadio = todas.filter { it.distanciaDesvioIdaKm <= radioKm }
+        return if (enRadio.isNotEmpty()) {
+            enRadio.take(maxMostrar)
+        } else {
+            todas.take(maxMostrar.coerceAtMost(30))
+        }
     }
 
     fun obtenerGasolineraPorId(id: Int): Gasolinera? {
@@ -341,11 +499,6 @@ object GasolineraRepository {
         activa: Boolean,
         esDatoSemilla: Boolean = false
     ): Result<Gasolinera> {
-        if (cantidadGasolineras >= MAX_GASOLINERAS) {
-            return Result.failure(
-                IllegalStateException("Capacidad alcanzada ($MAX_GASOLINERAS estaciones). Elimine alguna para registrar otra.")
-            )
-        }
         if (nombre.isBlank() || direccion.isBlank() || municipio.isBlank()) {
             return Result.failure(IllegalArgumentException("Nombre, dirección y municipio son obligatorios."))
         }
@@ -377,6 +530,7 @@ object GasolineraRepository {
                 esDatoSemilla = esDatoSemilla
             )
             listaGasolineras.add(g)
+            listaGasolineras.sortBy { it.distanciaDesvioIdaKm }
             g
         }
 
@@ -438,6 +592,7 @@ object GasolineraRepository {
         synchronized(this) {
             val idx = listaGasolineras.indexOfFirst { it.id == id }
             if (idx != -1) listaGasolineras[idx] = actualizada
+            listaGasolineras.sortBy { it.distanciaDesvioIdaKm }
         }
 
         db?.let { database ->
@@ -463,28 +618,6 @@ object GasolineraRepository {
             scope.launch {
                 mutex.withLock {
                     database.gasolineraDao().actualizar(actualizada.toEntity())
-                }
-            }
-        }
-        notificarCambio()
-        return true
-    }
-
-    fun eliminarGasolineraEnCascada(id: Int): Boolean {
-        val eliminada = synchronized(this) {
-            val removed = listaGasolineras.removeAll { it.id == id }
-            if (removed) {
-                listaEvaluaciones.removeAll { it.gasolineraId == id }
-                listaReportes.removeAll { it.gasolineraId == id }
-            }
-            removed
-        }
-        if (!eliminada) return false
-
-        db?.let { database ->
-            scope.launch {
-                mutex.withLock {
-                    database.gasolineraDao().eliminarPorId(id)
                 }
             }
         }
@@ -573,6 +706,7 @@ object GasolineraRepository {
         return Result.success(nuevo)
     }
 
+    // Métodos auxiliares para pruebas unitarias JVM
     fun restaurarDatosSemilla() {
         synchronized(this) {
             listaGasolineras.clear()
@@ -583,40 +717,6 @@ object GasolineraRepository {
             siguienteIdReporte = 1
         }
         cargarDatosSemillaEnMemoria()
-        val database = db
-        if (database != null) {
-            val copiaGas = obtenerGasolineras()
-            val copiaEvs = obtenerEvaluaciones()
-            val copiaReps = obtenerReportes()
-            scope.launch {
-                mutex.withLock {
-                    database.evaluacionServicioDao().limpiarTodo()
-                    database.reporteSaturacionDao().limpiarTodo()
-                    database.gasolineraDao().limpiarTodo()
-                    database.gasolineraDao().insertarTodas(copiaGas.map { it.toEntity() })
-                    database.evaluacionServicioDao().insertarTodas(copiaEvs.map { it.toEntity() })
-                    database.reporteSaturacionDao().insertarTodos(copiaReps.map { it.toEntity() })
-                }
-            }
-        }
-        notificarCambio()
-    }
-
-    fun vaciarTodoParaPrueba() {
-        synchronized(this) {
-            listaGasolineras.clear()
-            listaEvaluaciones.clear()
-            listaReportes.clear()
-        }
-        db?.let { database ->
-            scope.launch {
-                mutex.withLock {
-                    database.evaluacionServicioDao().limpiarTodo()
-                    database.reporteSaturacionDao().limpiarTodo()
-                    database.gasolineraDao().limpiarTodo()
-                }
-            }
-        }
         notificarCambio()
     }
 
@@ -625,44 +725,7 @@ object GasolineraRepository {
             listaEvaluaciones.clear()
             listaReportes.clear()
         }
-        db?.let { database ->
-            scope.launch {
-                mutex.withLock {
-                    database.evaluacionServicioDao().limpiarTodo()
-                    database.reporteSaturacionDao().limpiarTodo()
-                }
-            }
-        }
         notificarCambio()
-    }
-
-    fun llenarCapacidadGasolinerasParaPrueba() {
-        val meta = minOf(30, MAX_GASOLINERAS)
-        while (cantidadGasolineras < meta) {
-            val num = cantidadGasolineras + 1
-            agregarGasolinera(
-                nombre = "Estación Auxiliar Prueba $num",
-                marca = "Genérica",
-                direccion = "Av. Prueba #$num",
-                municipio = configuracionUbicacion.nombreZona,
-                precioRegular = 23.80,
-                precioPremium = 25.50,
-                precioDiesel = null,
-                distanciaDesvioIdaKm = 2.5,
-                activa = true,
-                esDatoSemilla = true
-            )
-        }
-    }
-
-    private suspend fun cargarDatosSemillaEnRoom(database: ZitGasDatabase) {
-        cargarDatosSemillaEnMemoria()
-        val copiaGas = obtenerGasolineras()
-        val copiaEvs = obtenerEvaluaciones()
-        val copiaReps = obtenerReportes()
-        database.gasolineraDao().insertarTodas(copiaGas.map { it.toEntity() })
-        database.evaluacionServicioDao().insertarTodas(copiaEvs.map { it.toEntity() })
-        database.reporteSaturacionDao().insertarTodos(copiaReps.map { it.toEntity() })
     }
 
     private fun cargarDatosSemillaEnMemoria() {

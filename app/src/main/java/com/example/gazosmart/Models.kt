@@ -12,7 +12,12 @@ sealed class Pantalla(val titulo: String) {
     data object SaturacionTiempos : Pantalla("Saturación y Espera")
     data object CalculadoraDesvios : Pantalla("Calculadora y Desvíos")
     data object Recomendaciones : Pantalla("Recomendaciones Explicables")
-    data class Mapa(val gasolineraIdSeleccionada: Int? = null) : Pantalla("Mapa y Distancias")
+    data class Mapa(
+        val gasolineraIdSeleccionada: Int? = null,
+        val iniciarGuiado: Boolean = false
+    ) : Pantalla("Mapa y Conducción")
+    data object MiVehiculo : Pantalla("Mi Vehículo")
+    data object Configuracion : Pantalla("Configuración")
 }
 enum class OrigenDato(val etiqueta: String) {
     DATO_FICTICIO("Dato ficticio"),
@@ -170,4 +175,37 @@ data class ResultadoRecomendacion(
     val estacionesSugeridas: List<Gasolinera>,
     val valorDestacado: String,
     val explicacionDetallada: String
+)
+
+data class VehiculoUsuario(
+    val marca: String = "Nissan",
+    val modelo: String = "Versa",
+    val anio: Int = 2022,
+    val rendimientoKmL: Double = 16.2,
+    val capacidadTanqueLitros: Double = 41.0,
+    val combustiblePreferido: TipoCombustible = TipoCombustible.REGULAR,
+    val litrosHabitualesCarga: Double = 25.0
+) {
+    val descripcionCorta: String
+        get() = "$marca $modelo ($anio) • ${String.format(java.util.Locale.US, "%.1f", rendimientoKmL)} km/L"
+}
+
+data class CiudadSugerencia(
+    val nombreMostrar: String,
+    val latitud: Double,
+    val longitud: Double
+)
+
+data class PasoRutaNavegacion(
+    val instruccion: String,
+    val distanciaMetros: Double,
+    val latitud: Double,
+    val longitud: Double
+)
+
+data class RutaConduccion(
+    val puntosPolilinea: List<Pair<Double, Double>>,
+    val distanciaTotalKm: Double,
+    val duracionMinutos: Int,
+    val pasos: List<PasoRutaNavegacion>
 )

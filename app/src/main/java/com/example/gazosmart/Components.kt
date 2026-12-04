@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Place
@@ -132,46 +131,6 @@ fun EstadoVacioView(
     }
 }
 @Composable
-fun DialogoConfirmarEliminacion(
-    gasolinera: Gasolinera,
-    cantidadEvaluacionesAsociadas: Int,
-    cantidadReportesAsociados: Int,
-    onConfirmar: () -> Unit,
-    onCancelar: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onCancelar,
-        title = {
-            Text(
-                text = "Confirmar eliminación",
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Text(
-                text = "¿Desea eliminar la estación \"${gasolinera.nombre}\" (ID #${gasolinera.id})?\n\n" +
-                        "Se eliminarán en cascada $cantidadEvaluacionesAsociadas evaluación(es) de servicio y " +
-                        "$cantidadReportesAsociados reporte(s) de saturación asociados, compactando los arreglos en memoria sin dejar referencias huérfanas. Su ID (#${gasolinera.id}) no se reutilizará."
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = onConfirmar,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error
-                )
-            ) {
-                Text("Eliminar en cascada")
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onCancelar) {
-                Text("Cancelar")
-            }
-        }
-    )
-}
-@Composable
 fun SelectorCalificacion1a5(
     etiqueta: String,
     valorActual: Int,
@@ -256,7 +215,7 @@ fun TarjetaGasolineraCatalogo(
     promedioDiesel: Double?,
     onVerDetalle: () -> Unit,
     onEditar: () -> Unit,
-    onEliminar: () -> Unit,
+    onConducir: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -351,23 +310,23 @@ fun TarjetaGasolineraCatalogo(
                 )
                 Row {
                     IconButton(
+                        onClick = onConducir,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Place,
+                            contentDescription = "Conducir a estación",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IconButton(
                         onClick = onEditar,
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
                             contentDescription = "Editar estación",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onEliminar,
-                        modifier = Modifier.size(32.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Eliminar estación",
-                            tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)
                         )
                     }

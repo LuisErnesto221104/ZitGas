@@ -17,7 +17,7 @@ import com.example.gazosmart.*
 fun PantallaSaturacionTiempos(
     onMostrarMensaje: (String) -> Unit
 ) {
-    val gasolineras = GasolineraRepository.obtenerGasolineras()
+    val gasolineras = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 24)
     val todosReportes = GasolineraRepository.obtenerReportes()
 
     var estacionSeleccionadaId by remember(gasolineras.size) {
@@ -35,7 +35,7 @@ fun PantallaSaturacionTiempos(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Saturación y Tiempos de Espera (${todosReportes.size}/${GasolineraRepository.MAX_REPORTES})",
+            text = "Saturación y Tiempos de Espera",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )

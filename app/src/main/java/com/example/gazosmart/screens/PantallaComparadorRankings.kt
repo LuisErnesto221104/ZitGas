@@ -16,8 +16,9 @@ import com.example.gazosmart.*
 fun PantallaComparadorRankings(
     onVerDetalle: (Int) -> Unit
 ) {
-    val gasolineras = GasolineraRepository.obtenerGasolineras()
-    var combustibleSeleccionado by remember { mutableStateOf(TipoCombustible.REGULAR) }
+    val gasolineras = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 80)
+    val vehiculo = GasolineraRepository.vehiculoUsuario
+    var combustibleSeleccionado by remember(vehiculo.combustiblePreferido) { mutableStateOf(vehiculo.combustiblePreferido) }
     var ordenSeleccionado by remember { mutableStateOf(OrdenPrecio.MENOR_A_MAYOR) }
 
     val estadistica = CalculosEngine.calcularEstadisticasCombustible(gasolineras, combustibleSeleccionado)

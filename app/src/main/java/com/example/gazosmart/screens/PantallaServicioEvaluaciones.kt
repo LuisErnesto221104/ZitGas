@@ -15,7 +15,7 @@ import com.example.gazosmart.*
 fun PantallaServicioEvaluaciones(
     onMostrarMensaje: (String) -> Unit
 ) {
-    val gasolineras = GasolineraRepository.obtenerGasolineras()
+    val gasolineras = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 24)
     val todasEvaluaciones = GasolineraRepository.obtenerEvaluaciones()
 
     var estacionSeleccionadaId by remember(gasolineras.size) {
@@ -34,7 +34,7 @@ fun PantallaServicioEvaluaciones(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
-            text = "Evaluaciones de Servicio (${todasEvaluaciones.size}/${GasolineraRepository.MAX_EVALUACIONES})",
+            text = "Evaluaciones de Servicio",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )

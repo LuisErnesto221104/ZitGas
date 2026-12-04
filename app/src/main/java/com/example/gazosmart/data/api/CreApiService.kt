@@ -36,9 +36,16 @@ object CreApiService {
         var diesel: Double? = null
     )
 
+    suspend fun obtenerTodasLasGasolinerasCre(
+        configReferencia: ConfiguracionUbicacion
+    ): List<Gasolinera> = obtenerGasolinerasCercanas(
+        config = configReferencia.copy(radioKm = 10_000.0),
+        maxResultados = Int.MAX_VALUE
+    )
+
     suspend fun obtenerGasolinerasCercanas(
         config: ConfiguracionUbicacion,
-        maxResultados: Int = 50
+        maxResultados: Int = Int.MAX_VALUE
     ): List<Gasolinera> = withContext(Dispatchers.IO) {
         val estacionesCercanas = descargarYParsearPlaces(config)
         if (estacionesCercanas.isEmpty()) return@withContext emptyList()

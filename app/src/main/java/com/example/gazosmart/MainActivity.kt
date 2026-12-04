@@ -10,12 +10,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.example.gazosmart.data.sensors.SensoresDispositivoHelper
+import com.example.gazosmart.data.voice.VozAsistenteHelper
 import com.example.gazosmart.ui.theme.GazoSmartTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         GasolineraRepository.inicializar(applicationContext)
+        VozAsistenteHelper.inicializar(applicationContext)
         setContent {
             val context = LocalContext.current
             val luxAmbiental = SensoresDispositivoHelper.recordarLuxAmbiental(context).value

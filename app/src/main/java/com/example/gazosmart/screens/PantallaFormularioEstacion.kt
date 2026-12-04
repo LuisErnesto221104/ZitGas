@@ -38,9 +38,6 @@ fun PantallaFormularioEstacion(
 
     var errorValidacion by remember { mutableStateOf<String?>(null) }
 
-    val capacidadLlenaEnAlta = !esEdicion &&
-            GasolineraRepository.cantidadGasolineras >= GasolineraRepository.MAX_GASOLINERAS
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -52,31 +49,17 @@ fun PantallaFormularioEstacion(
             text = if (esEdicion) {
                 "Modificar Gasolinera #${estacionExistente!!.id}"
             } else {
-                "Registrar Nueva Gasolinera (${GasolineraRepository.cantidadGasolineras}/${GasolineraRepository.MAX_GASOLINERAS})"
+                "Registrar Nueva Gasolinera"
             },
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold
         )
 
         Text(
-            text = "Los campos marcados con (*) son obligatorios. Debe ingresar al menos un combustible con precio mayor que 0. La distancia corresponde al desvío manual de ida respecto a su ruta habitual.",
+            text = "Los campos marcados con (*) son obligatorios. Debe ingresar al menos un combustible con precio mayor que 0.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-
-        if (capacidadLlenaEnAlta) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-            ) {
-                Text(
-                    text = "Capacidad agotada: el arreglo de gasolineras ya tiene ${GasolineraRepository.MAX_GASOLINERAS}/${GasolineraRepository.MAX_GASOLINERAS} elementos. Elimine una estación antes de registrar otra.",
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
 
         errorValidacion?.let { mensaje ->
             Card(
@@ -269,7 +252,6 @@ fun PantallaFormularioEstacion(
                         }
                     }
                 },
-                enabled = !capacidadLlenaEnAlta,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(if (esEdicion) "Guardar cambios" else "Registrar")

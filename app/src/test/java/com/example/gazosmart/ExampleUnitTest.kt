@@ -28,7 +28,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun view2_catalogo_busquedaIgnorandoMayusculasYEliminacionEnCascada() {
+    fun view2_catalogo_busquedaIgnorandoMayusculasYOrdenCercania() {
         val consulta = "rUtA nOrTe"
         val coincidencias = GasolineraRepository.obtenerGasolineras().filter {
             it.nombre.contains(consulta, ignoreCase = true) ||
@@ -36,28 +36,19 @@ class ExampleUnitTest {
         }
         assertEquals(1, coincidencias.size)
         assertEquals(1, coincidencias.first().id)
-        val evsAntes = GasolineraRepository.obtenerEvaluacionesPorEstacion(1).size
-        val repsAntes = GasolineraRepository.obtenerReportesPorEstacion(1).size
-        assertTrue(evsAntes > 0)
-        assertTrue(repsAntes > 0)
-        val eliminada = GasolineraRepository.eliminarGasolineraEnCascada(1)
-        assertTrue(eliminada)
-        assertNull(GasolineraRepository.obtenerGasolineraPorId(1))
-        assertEquals(5, GasolineraRepository.cantidadGasolineras)
-        assertEquals(0, GasolineraRepository.obtenerEvaluacionesPorEstacion(1).size)
-        assertEquals(0, GasolineraRepository.obtenerReportesPorEstacion(1).size)
         val nueva = GasolineraRepository.agregarGasolinera(
-            nombre = "Estación Nueva Post-Eliminación",
+            nombre = "Estación Cercana Test",
             marca = "Pemex",
             direccion = "Av. Siempre Viva 100",
             municipio = "Monterrey",
             precioRegular = 23.50,
             precioPremium = null,
             precioDiesel = null,
-            distanciaDesvioIdaKm = 1.0,
+            distanciaDesvioIdaKm = 0.2,
             activa = true
         ).getOrThrow()
         assertEquals(7, nueva.id)
+        assertEquals(7, GasolineraRepository.obtenerGasolineras().first().id)
     }
 
     @Test
@@ -229,22 +220,21 @@ class ExampleUnitTest {
         )
         assertFalse(recSinAtencion.hayDatosSuficientes)
         assertEquals("Sin información suficiente", recSinAtencion.valorDestacado)
-        GasolineraRepository.llenarCapacidadGasolinerasParaPrueba()
-        assertEquals(30, GasolineraRepository.cantidadGasolineras)
-        val intento31 = GasolineraRepository.agregarGasolinera(
-            nombre = "Estación 31",
-            marca = "Pemex",
-            direccion = "Calle 31",
-            municipio = "Monterrey",
-            precioRegular = 23.0,
-            precioPremium = null,
-            precioDiesel = null,
-            distanciaDesvioIdaKm = 1.0,
-            activa = true
-        )
-        assertTrue(intento31.isFailure)
-        GasolineraRepository.vaciarTodoParaPrueba()
-        assertEquals(0, GasolineraRepository.cantidadGasolineras)
-        assertTrue(GasolineraRepository.obtenerGasolineras().isEmpty())
+        // Verifica que ya NO exista el límite antiguo de 30 estaciones
+        for (i in 1..40) {
+            val res = GasolineraRepository.agregarGasolinera(
+                nombre = "Estación Masiva $i",
+                marca = "Pemex",
+                direccion = "Calle $i",
+                municipio = "Zitácuaro",
+                precioRegular = 23.0,
+                precioPremium = null,
+                precioDiesel = null,
+                distanciaDesvioIdaKm = 1.0,
+                activa = true
+            )
+            assertTrue(res.isSuccess)
+        }
+        assertTrue(GasolineraRepository.cantidadGasolineras > 40)
     }
 }
