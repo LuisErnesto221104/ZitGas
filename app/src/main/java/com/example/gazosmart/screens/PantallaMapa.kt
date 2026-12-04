@@ -115,6 +115,8 @@ fun PantallaMapa(
 
     var rutaActual by remember { mutableStateOf<RutaConduccion?>(null) }
     var calculandoRuta by remember { mutableStateOf(false) }
+    var recalculandoDesvio by remember { mutableStateOf(false) }
+    var ultimoRecalculoMs by remember { mutableLongStateOf(0L) }
     var modoConduccionGuiada by remember(gasolineraIdInicial, iniciarGuiadoAutomatico) {
         mutableStateOf(iniciarGuiadoAutomatico)
     }
@@ -133,6 +135,7 @@ fun PantallaMapa(
         )
         rutaActual = ruta
         pasoActualIdx = 0
+        ultimoRecalculoMs = System.currentTimeMillis()
         calculandoRuta = false
 
         if (modoConduccionGuiada && ruta.pasos.isNotEmpty()) {
@@ -143,10 +146,59 @@ fun PantallaMapa(
         }
     }
 
-    // Avance automático por voz conforme cambia la ubicación GPS en vivo
+    // Seguimiento en vivo: detección de llegada, Re-routing automático (>100 m) y avance de pasos por voz
     LaunchedEffect(configUbicacion.latitud, configUbicacion.longitud, modoConduccionGuiada) {
-        if (!modoConduccionGuiada) return@LaunchedEffect
+        if (!modoConduccionGuiada || calculandoRuta || recalculandoDesvio) return@LaunchedEffect
+        val dest = seleccionada ?: return@LaunchedEffect
         val ruta = rutaActual ?: return@LaunchedEffect
+
+        // 1. Verificar si ya llegó a la gasolinera (<= 35 metros)
+        val distDestinoM = CreApiService.calcularDistanciaKm(
+            configUbicacion.latitud,
+            configUbicacion.longitud,
+            dest.latitud,
+            dest.longitud
+        ) * 1000.0
+        if (distDestinoM <= 35.0) {
+            pasoActualIdx = ruta.pasos.lastIndex.coerceAtLeast(0)
+            VozAsistenteHelper.hablar("Has llegado a tu destino: ${dest.gasolinera.nombre}.", forzar = true)
+            modoConduccionGuiada = false
+            return@LaunchedEffect
+        }
+
+        // 2. Verificar desviación respecto a la polilínea activa (> 100 metros dispara Re-routing)
+        val desviacionMetros = OsrmRoutingService.calcularDesviacionRutaMetros(
+            latUsuario = configUbicacion.latitud,
+            lonUsuario = configUbicacion.longitud,
+            puntosPolilinea = ruta.puntosPolilinea
+        )
+        val ahoraMs = System.currentTimeMillis()
+        if (desviacionMetros > OsrmRoutingService.UMBRAL_DESVIACION_RERUTA_METROS &&
+            ahoraMs - ultimoRecalculoMs >= 8_000L
+        ) {
+            recalculandoDesvio = true
+            VozAsistenteHelper.hablar("Te desviaste de la ruta, recalculando camino.", forzar = true)
+            onMostrarMensaje("Desvío detectado (${desviacionMetros.roundToInt()} m). Recalculando ruta...")
+
+            val nuevaRuta = OsrmRoutingService.calcularRutaConduccion(
+                latOrigen = configUbicacion.latitud,
+                lonOrigen = configUbicacion.longitud,
+                latDestino = dest.latitud,
+                lonDestino = dest.longitud,
+                nombreDestino = dest.gasolinera.nombre
+            )
+            rutaActual = nuevaRuta
+            pasoActualIdx = 0
+            ultimoRecalculoMs = System.currentTimeMillis()
+            recalculandoDesvio = false
+
+            nuevaRuta.pasos.firstOrNull()?.let { primerPaso ->
+                VozAsistenteHelper.hablar("Nueva ruta lista. ${primerPaso.instruccion}", forzar = true)
+            }
+            return@LaunchedEffect
+        }
+
+        // 3. Avance automático de maniobras al acercarse al siguiente punto de giro (<= 45 m)
         if (pasoActualIdx < ruta.pasos.lastIndex) {
             val siguientePaso = ruta.pasos[pasoActualIdx + 1]
             val distAlPasoM = CreApiService.calcularDistanciaKm(
@@ -179,7 +231,7 @@ fun PantallaMapa(
             val pasos = rutaActual?.pasos.orEmpty()
             val pasoSeguro = pasos.getOrNull(pasoActualIdx.coerceIn(0, (pasos.size - 1).coerceAtLeast(0)))
             Surface(
-                color = Color(0xFF15803D),
+                color = if (recalculandoDesvio) Color(0xFFD97706) else Color(0xFF15803D),
                 contentColor = Color.White,
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -195,7 +247,11 @@ fun PantallaMapa(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = pasoSeguro?.instruccion ?: "Dirígete hacia ${seleccionada.gasolinera.nombre}",
+                            text = if (recalculandoDesvio) {
+                                "Recalculando ruta por desvío..."
+                            } else {
+                                pasoSeguro?.instruccion ?: "Dirígete hacia ${seleccionada.gasolinera.nombre}"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -263,7 +319,7 @@ fun PantallaMapa(
             }
         }
 
-        if (calculandoRuta) {
+        if (calculandoRuta || recalculandoDesvio) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 

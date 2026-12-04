@@ -9,10 +9,14 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 object OsrmRoutingService {
+
+    const val UMBRAL_DESVIACION_RERUTA_METROS = 100.0
 
     suspend fun calcularRutaConduccion(
         latOrigen: Double,
@@ -174,5 +178,67 @@ object OsrmRoutingService {
                 )
             )
         )
+    }
+
+    /**
+     * Calcula la distancia perpendicular mínima (en metros) desde la ubicación actual del conductor
+     * hacia cualquiera de los tramos de la polilínea activa de navegación.
+     */
+    fun calcularDesviacionRutaMetros(
+        latUsuario: Double,
+        lonUsuario: Double,
+        puntosPolilinea: List<Pair<Double, Double>>
+    ): Double {
+        if (puntosPolilinea.isEmpty()) return 0.0
+        if (puntosPolilinea.size == 1) {
+            val unico = puntosPolilinea.first()
+            return CreApiService.calcularDistanciaKm(latUsuario, lonUsuario, unico.first, unico.second) * 1000.0
+        }
+
+        var distanciaMinimaM = Double.MAX_VALUE
+        for (i in 0 until puntosPolilinea.lastIndex) {
+            val a = puntosPolilinea[i]
+            val b = puntosPolilinea[i + 1]
+            val distTramo = distanciaPuntoASegmentoMetros(
+                latP = latUsuario,
+                lonP = lonUsuario,
+                latA = a.first,
+                lonA = a.second,
+                latB = b.first,
+                lonB = b.second
+            )
+            if (distTramo < distanciaMinimaM) {
+                distanciaMinimaM = distTramo
+            }
+        }
+        return distanciaMinimaM
+    }
+
+    private fun distanciaPuntoASegmentoMetros(
+        latP: Double,
+        lonP: Double,
+        latA: Double,
+        lonA: Double,
+        latB: Double,
+        lonB: Double
+    ): Double {
+        val metrosPorGradoLat = 111_320.0
+        val metrosPorGradoLon = 111_320.0 * cos(Math.toRadians(latP)).coerceAtLeast(0.1)
+
+        // Coordenadas locales en metros tomando A como origen (0, 0)
+        val px = (lonP - lonA) * metrosPorGradoLon
+        val py = (latP - latA) * metrosPorGradoLat
+        val bx = (lonB - lonA) * metrosPorGradoLon
+        val by = (latB - latA) * metrosPorGradoLat
+
+        val segLenSq = bx * bx + by * by
+        if (segLenSq <= 1e-6) {
+            return hypot(px, py)
+        }
+
+        val t = ((px * bx + py * by) / segLenSq).coerceIn(0.0, 1.0)
+        val proyX = t * bx
+        val proyY = t * by
+        return hypot(px - proyX, py - proyY)
     }
 }

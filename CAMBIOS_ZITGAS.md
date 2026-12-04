@@ -38,11 +38,11 @@
 - [x] Registro de vehículo del usuario (marca, modelo, año, investigación de `km/L`) integrado con el cálculo de ahorro neto (precio por litro vs combustible gastado por distancia).
 - [x] Consultas por voz (`SpeechRecognizer`) y respuestas habladas (`TextToSpeech`) en toda la aplicación.
 - [x] Pantalla de Inicio limpia orientada al conductor y módulo independiente de Configuración.
+- [x] **Recálculo automático de ruta (Re-routing > 100 m):** detecta en tiempo real la desviación perpendicular sobre los tramos de la polilínea activa y recalcula automáticamente la ruta OSRM + indicaciones por voz al superar los 100 metros.
 
 ---
 
 ## 3. Lo que falta / Mejoras Opcionales Futuras
 
 - [ ] **Pruebas de micrófono y GPS en calle con dispositivo físico:** en el emulador el audio de micrófono y movimiento GPS requieren simulación (por ello se incluyeron también chips/entrada rápida en el asistente y controles de paso en la guía); probar en celular físico permitirá validar el reconocimiento de voz en ambiente real con ruido vehicular.
-- [ ] **Recálculo automático de desvío si el conductor se sale de la ruta (Re-routing):** actualmente la ruta OSRM avanza los pasos conforme el GPS se acerca a cada maniobra; si el conductor toma una calle distinta, puede recalcular tocando nuevamente *Conducir*, quedando como mejora opcional el recálculo automático por desviación mayor a 100 metros.
 - [ ] **Sincronización en la nube multiusuario para evaluaciones y filas:** las reseñas de servicio y reportes de espera siguen siendo locales en SQLite; si en el futuro se desea compartir reportes entre distintos conductores en tiempo real, faltaría conectar un backend compartido (ej. Firebase/Supabase).

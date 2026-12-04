@@ -1,6 +1,7 @@
 package com.example.gazosmart
 
 import com.example.gazosmart.data.api.CreApiService
+import com.example.gazosmart.data.api.OsrmRoutingService
 import com.example.gazosmart.data.room.toDomain
 import com.example.gazosmart.data.room.toEntity
 import com.example.gazosmart.data.sensors.SensoresDispositivoHelper
@@ -106,5 +107,24 @@ class ZitGasUnitTest {
         val rumboOeste = SensoresDispositivoHelper.calcularRumboGrados(19.4361, -100.3574, 19.7060, -101.1950)
         assertTrue("Rumbo esperado ~289°, obtenido $rumboOeste", rumboOeste in 280..300)
         assertEquals("O", SensoresDispositivoHelper.direccionCardinal(270))
+    }
+
+    @Test
+    fun rerouting_desviacionSobrePolilineaDetectaSalidaMayorA100m() {
+        // Tramo recto Norte-Sur de ~1.1 km en Zitácuaro
+        val ruta = listOf(
+            19.4300 to -100.3574,
+            19.4400 to -100.3574
+        )
+        // Conductor justo a mitad del tramo -> desviación ~0 m (< 5 m)
+        val sobreRutaM = OsrmRoutingService.calcularDesviacionRutaMetros(19.4350, -100.3574, ruta)
+        assertTrue("Sobre la ruta debe ser < 5 m, obtenido $sobreRutaM", sobreRutaM < 5.0)
+
+        // Conductor desviado ~210 m al Este (+0.0020 grados longitud) -> supera umbral de 100 m
+        val fueraDeRutaM = OsrmRoutingService.calcularDesviacionRutaMetros(19.4350, -100.3554, ruta)
+        assertTrue(
+            "Fuera de ruta debe superar ${OsrmRoutingService.UMBRAL_DESVIACION_RERUTA_METROS} m, obtenido $fueraDeRutaM",
+            fueraDeRutaM > OsrmRoutingService.UMBRAL_DESVIACION_RERUTA_METROS
+        )
     }
 }
