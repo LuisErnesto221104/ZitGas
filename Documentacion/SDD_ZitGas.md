@@ -81,7 +81,7 @@ La arquitectura propuesta integra en una sola aplicación nativa la obtención d
 
 ### 2.2.1 Arquitectura Física
 
-La arquitectura física describe los nodos de ejecución y las conexiones entre el dispositivo y los servicios externos. La aplicación se instala y ejecuta íntegramente en el dispositivo Android; allí residen la base de datos local y el acceso a los sensores. Las únicas dependencias de red son la API de la CRE, el servicio de rutas OSRM, el servicio de geocodificación de ciudades, el proveedor de teselas MapTiler para el mapa base y la aplicación Google Maps.
+La arquitectura física describe los nodos de ejecución y las conexiones entre el dispositivo y los servicios externos. La aplicación se instala y ejecuta íntegramente en el dispositivo Android; allí residen la base de datos local y el acceso a los sensores. Las únicas dependencias de red son la API de la CRE, el servicio de rutas OSRM, el servicio de geocodificación de ciudades, el proveedor de teselas MapTiler para el mapa base y la aplicación Google Maps. La clave de acceso a MapTiler se lee en compilación desde el archivo local `local.properties` (propiedad `maptiler.key`), que no se versiona, y se expone a la aplicación mediante `BuildConfig`.
 
 ```plantuml
 @startuml
@@ -131,7 +131,7 @@ APK -- TILES : HTTPS GET\n(mapa base)
 
 ### 2.2.2 Arquitectura Lógica
 
-La arquitectura lógica organiza el código en los siguientes paquetes de `com.example.zitgas`. El paquete `screens` y los archivos `Navigation.kt` y `Components.kt` forman la presentación con Jetpack Compose; `ui.theme` define el tema visual. `Models.kt` contiene las entidades de dominio y `CalculosEngine.kt` las reglas de cálculo, sin dependencia de Android. `GasolineraRepository.kt` es el repositorio único que conserva el estado y coordina el acceso a datos. El paquete `data` agrupa `data.room` (entidades, DAO, base de datos y mapeadores), `data.api` (CRE, OSRM y geocodificación), `data.location`, `data.voice`, `data.sensors` y `data.vehicles`. No existen las capas `ui.viewmodel`, `domain.usecase` ni `domain.repository` del diseño original.
+La arquitectura lógica organiza el código en los siguientes paquetes de `com.example.zitgas`. El paquete `screens` y los archivos `Navigation.kt` y `Components.kt` forman la presentación con Jetpack Compose; `ui.theme` define el tema visual. `Models.kt` contiene las entidades de dominio y `CalculosEngine.kt` las reglas de cálculo, sin dependencia de Android. `GasolineraRepository.kt` es el repositorio único que conserva el estado y coordina el acceso a datos. El paquete `data` agrupa `data.room` (entidades, DAO, base de datos y mapeadores), `data.api` (CRE, OSRM y geocodificación), `data.map` (`TileSources`: fuente de teselas MapTiler en estilo claro y oscuro y texto de atribución), `data.location`, `data.voice`, `data.sensors` y `data.vehicles`. No existen las capas `ui.viewmodel`, `domain.usecase` ni `domain.repository` del diseño original.
 
 ```plantuml
 @startuml
@@ -159,6 +159,7 @@ package "Estado y repositorio" as R {
 package "data" as DA {
   package "data.room\n(Entity, DAO, Database, Mappers)" as DA1
   package "data.api\n(CRE, OSRM, Geocodificación)" as DA2
+  package "data.map\n(TileSources)" as DA7
   package "data.location" as DA3
   package "data.voice\n(STT / TTS)" as DA4
   package "data.sensors" as DA5
@@ -171,6 +172,7 @@ P1 ..> P5
 P1 ..> R1
 P1 ..> D4
 P1 ..> DA2
+P1 ..> DA7
 P1 ..> DA6
 P1 ..> DA5
 P1 ..> DA4
@@ -529,12 +531,14 @@ package "ZitGas (Aplicación Android)" {
   component "UbicacionGpsHelper" as LOC
   component "VozAsistenteHelper\n(STT / TTS)" as VOICE
   component "SensoresDispositivoHelper" as SENS
+  component "TileSources\n(MapTiler claro / oscuro)" as TILES_C
 }
 
 node "API CRE" <<server>> as CRE
 node "OSRM" <<server>> as OSRM
 node "Geocodificación" <<server>> as GEO
 node "fueleconomy.gov" <<server>> as FE
+node "MapTiler" <<server>> as MT
 node "Servicios Android\n(Location, Speech, TTS, Sensores)" as ANDR
 
 UI --> NAV
@@ -545,6 +549,7 @@ UI --> GEOS
 UI --> VEHS
 UI --> SENS
 UI --> VOICE
+UI --> TILES_C
 VOICE --> REPO
 VOICE --> CALC
 REPO --> ROOM
@@ -555,6 +560,7 @@ CRES ..> CRE : HTTPS
 ROUTE ..> OSRM : HTTPS
 GEOS ..> GEO : HTTPS
 VEHS ..> FE : HTTPS
+TILES_C ..> MT : HTTPS (teselas)
 LOC ..> ANDR
 VOICE ..> ANDR
 SENS ..> ANDR
@@ -571,7 +577,7 @@ El sistema se descompone en módulos funcionales cohesivos con bajo acoplamiento
 
 ### 3.1.1 Módulo de Mapeo, Directorio y Navegación Geolocalizada
 
-Este módulo tiene la responsabilidad de sincronizar el catálogo nacional de estaciones desde la interfaz externa de la Comisión Reguladora de Energía, almacenarlo de manera persistente en SQLite mediante Room, mantener el rastreo continuo de la posición geográfica del conductor, ordenar el directorio de gasolineras por proximidad real, trazar la polilínea vial mediante el servicio OSRM, detectar desviaciones superiores a cien metros para ejecutar el recálculo automático de ruta y ofrecer tanto guía interna paso a paso como redirección inmediata hacia Google Maps. La descarga completa del catálogo se dispara al iniciar la aplicación únicamente cuando la base local contiene menos de 200 estaciones de origen API.
+Este módulo tiene la responsabilidad de sincronizar el catálogo nacional de estaciones desde la interfaz externa de la Comisión Reguladora de Energía, almacenarlo de manera persistente en SQLite mediante Room, mantener el rastreo continuo de la posición geográfica del conductor, ordenar el directorio de gasolineras por proximidad real, trazar la polilínea vial mediante el servicio OSRM, detectar desviaciones superiores a cien metros para ejecutar el recálculo automático de ruta y ofrecer tanto guía interna paso a paso como redirección inmediata hacia Google Maps. La presentación cartográfica se resuelve con OSMDroid sobre las teselas de MapTiler definidas en `TileSources`, tanto en el mapa de conducción como en el minimapa de Configuración, que además dibujan la ubicación del usuario y las gasolineras cercanas. La descarga completa del catálogo se dispara al iniciar la aplicación únicamente cuando la base local contiene menos de 200 estaciones de origen API.
 
 **Diagrama de Componentes del Módulo de Mapeo y Directorio**
 
@@ -585,6 +591,7 @@ title Diagrama de Componentes - Módulo de Mapeo, Directorio y Navegación
 package "Módulo de Mapeo y Directorio" {
   component "PantallaMapa /\nPantallaCatalogo\n(Compose UI)" as UI_MAP
   component "PantallaConfiguracion\n(Buscador y Minimapa)" as UI_CFG
+  component "TileSources\n(MapTiler claro / oscuro y atribución)" as TILE_S
   component "GasolineraRepository\n(Coordinador Offline-First)" as REPO
   component "UbicacionGpsHelper\n(LocationListener Continuo)" as GPS_H
   component "CreApiService\n(Cliente CRE; calcularDistanciaKm por Haversine)" as CRE_S
@@ -595,6 +602,9 @@ package "Módulo de Mapeo y Directorio" {
 
 UI_MAP --> REPO : consulta cercanas y observa posición (configuracionUbicacion)
 UI_MAP --> OSRM_S : solicita polilínea y pasos
+UI_MAP --> TILE_S : teselas según el tema
+UI_CFG --> TILE_S : teselas del minimapa
+UI_CFG --> REPO : consulta cercanas para marcadores
 UI_CFG --> GEO_S : busca ciudades
 UI_CFG --> REPO : actualiza zona activa y rastreo
 REPO --> GPS_H : activa / detiene rastreo continuo
@@ -606,6 +616,8 @@ node "Geocodificación" <<server>> as GEO_EXT
 CRE_S ..> CRE_EXT : HTTPS
 OSRM_S ..> OSRM_EXT : HTTPS
 GEO_S ..> GEO_EXT : HTTPS
+node "MapTiler" <<server>> as MT_EXT
+TILE_S ..> MT_EXT : HTTPS (teselas)
 @enduml
 ```
 
@@ -1002,7 +1014,7 @@ stop
 
 ## 3.2 Modelo de Navegación del Sistema
 
-El modelo de navegación se centraliza en un contenedor raíz con cajón lateral deslizable y barra superior persistente. La pantalla inicial presenta únicamente la información operativa inmediata para el conductor, mientras que el acceso al resto de módulos y al panel de configuración se gestiona mediante transiciones de estado controladas por una clase sellada de rutas (`Pantalla`). El menú lateral permite acceder directamente a cualquier pantalla, por lo que el diagrama muestra únicamente la navegación contextual y el regreso a Inicio.
+El modelo de navegación se centraliza en un contenedor raíz con cajón lateral y barra superior persistente. El gesto de deslizar para abrir el cajón está desactivado en las pantallas de Mapa y Configuración, porque el deslizamiento se reserva para mover el mapa y el minimapa; en ellas el menú se abre únicamente con el botón de menú de la barra superior. La pantalla inicial presenta únicamente la información operativa inmediata para el conductor, mientras que el acceso al resto de módulos y al panel de configuración se gestiona mediante transiciones de estado controladas por una clase sellada de rutas (`Pantalla`). El menú lateral permite acceder directamente a cualquier pantalla, por lo que el diagrama muestra únicamente la navegación contextual y el regreso a Inicio.
 
 ```plantuml
 @startuml
@@ -1092,13 +1104,17 @@ La pantalla de inicio se estructura mediante una lista vertical desplazable (`La
 
 ### 3.3.2 Pantalla de Mapa y Conducción Guiada
 
-Esta interfaz divide el espacio vertical en tres zonas funcionales dentro de una columna (`Column`). En la zona superior, cuando la guía de conducción está activa, se despliega un panel de aviso (`Surface`) de alto contraste que muestra la instrucción textual de la maniobra vigente, la distancia restante, el tiempo estimado, controles para repetir la instrucción por voz y un indicador lineal de progreso (`LinearProgressIndicator`) durante el cálculo o recálculo automático por desvío. En la zona central se incrusta el visor cartográfico interactivo mediante interoperabilidad nativa (`AndroidView`), donde se renderizan los marcadores de posición y la polilínea vial continua. En la zona inferior se presenta una lámina elevada con fichas horizontales ordenadas por cercanía (`FilterChip`) y una tarjeta resumen (`Card`) con las tarifas de la estación seleccionada y dos botones simétricos: iniciar guía por voz en ZitGas y abrir ruta externa en Google Maps.
+Esta interfaz presenta el visor cartográfico interactivo (`MapView` de OSMDroid, incrustado mediante `AndroidView`) a pantalla completa dentro de un contenedor (`Box`), y sobre él se superponen capas flotantes que no empujan ni redimensionan el mapa. Las teselas provienen de MapTiler (estilo `streets-v2` en modo claro y `streets-v2-dark` en modo oscuro) y la atribución "© MapTiler © OpenStreetMap contributors" se muestra de forma permanente en la parte inferior. En el mapa se dibuja la ruta vial con un contorno blanco bajo la polilínea, la posición del usuario como un círculo azul y cada gasolinera como un círculo con el color del semáforo de precio de Regular respecto al promedio de las estaciones mostradas (gris cuando no hay dato). Los marcadores no despliegan burbujas de información: al tocarlos seleccionan la estación y sus datos aparecen en la tarjeta inferior.
+
+La capa superior contiene, cuando la guía está activa, un banner compacto (`Surface`) de una sola línea con la maniobra vigente y los botones "Más" (o "Menos") y de finalizar guía; al expandirlo muestra el destino, la distancia y el tiempo estimados, el rumbo actual de la brújula y los controles de paso anterior, repetir por voz y paso siguiente. Un indicador lineal de progreso (`LinearProgressIndicator`) aparece durante el cálculo o recálculo de la ruta. Cuando la guía está activa y el usuario arrastra el mapa, aparece un botón flotante (`SmallFloatingActionButton`) para volver a centrar en su ubicación. El mapa se centra al cambiar la estación seleccionada (sin guía) o la ubicación del usuario (con guía y seguimiento activo), y no en cada recomposición.
+
+La capa inferior contiene el botón "Ocultar lista" / "Mostrar gasolineras" y, cuando está visible, un panel elevado con fichas horizontales ordenadas por cercanía (`FilterChip`) y una tarjeta resumen (`Card`) con las tarifas de la estación seleccionada y dos botones: conducir con guía por voz en ZitGas y abrir la ruta externa en Google Maps.
 
 `[Placeholder de Prototipo Visual: Figura 3.2 - Wireframe de Pantalla de Mapa Interactivo y Banner de Guía por Voz]`
 
 ### 3.3.3 Pantalla de Configuración y Selección de Zona
 
-Esta pantalla agrupa en tarjetas temáticas (`Card`) dispuestas sobre un contenedor desplazable (`Column` con `verticalScroll`) todos los ajustes técnicos retirados del inicio. La primera tarjeta controla la ubicación: incluye un interruptor (`Switch`) para el monitoreo continuo de GPS, un campo de texto con contorno (`OutlinedTextField`) para buscar ciudades con lista desplegable de coincidencias autocompletadas, un botón secundario (`OutlinedButton`) que despliega un minimapa interactivo para elegir coordenadas con un toque y un control deslizante (`Slider`) para definir el radio de búsqueda en kilómetros (entre 5 y 100 km). La segunda tarjeta agrupa los interruptores de respuestas por voz, modo oscuro manual y modo oscuro automático gobernado por el sensor de luz ambiental. La tercera tarjeta muestra el estado del catálogo nacional almacenado en Room y el botón de actualización completa desde la API de la CRE.
+Esta pantalla agrupa en tarjetas temáticas (`Card`) dispuestas sobre un contenedor desplazable (`Column` con `verticalScroll`) todos los ajustes técnicos retirados del inicio. La primera tarjeta controla la ubicación: incluye un interruptor (`Switch`) para el monitoreo continuo de GPS, un campo de texto con contorno (`OutlinedTextField`) para buscar ciudades con lista desplegable de coincidencias autocompletadas, un botón secundario (`OutlinedButton`) que despliega un minimapa interactivo para elegir coordenadas con un toque y un control deslizante (`Slider`) para definir el radio de búsqueda en kilómetros (entre 5 y 100 km). El minimapa (`MapView` dentro de una tarjeta) usa las mismas teselas de MapTiler según el tema claro u oscuro y muestra debajo la atribución; dibuja la ubicación guardada como un círculo azul y las gasolineras cercanas con el color del semáforo de precio de Regular. Se centra únicamente cuando cambia la ubicación guardada (por el buscador, una sugerencia o un toque en el mapa) y, mientras el dedo está sobre el mapa, solicita al contenedor que no desplace la página. La segunda tarjeta agrupa los interruptores de respuestas por voz, modo oscuro manual y modo oscuro automático gobernado por el sensor de luz ambiental. La tercera tarjeta muestra el estado del catálogo nacional almacenado en Room y el botón de actualización completa desde la API de la CRE.
 
 `[Placeholder de Prototipo Visual: Figura 3.3 - Wireframe de Panel de Configuración con Buscador de Ciudad y Minimapa]`
 
@@ -1117,6 +1133,19 @@ Los colores semánticos fijos que se usan para la clasificación de precios, los
 | Ámbar de recálculo | `#D97706` | Banner durante el recálculo de ruta por desvío |
 
 Estos valores se aplican igual en modo claro y oscuro; no se encontraron variantes específicas para modo oscuro en el código.
+
+En el mapa de conducción y en el minimapa se emplean además los siguientes colores, que no cambian con el tema; lo único que cambia con el tema es el estilo de las teselas (`streets-v2` o `streets-v2-dark`):
+
+| Elemento del mapa | Valor (Hexadecimal) | Uso |
+|---|---|---|
+| Usuario | `#2563EB` | Posición del usuario y ubicación guardada en el minimapa |
+| Gasolinera barata | `#16A34A` | Semáforo de precio de Regular por debajo del promedio |
+| Gasolinera promedio | `#F59E0B` | Semáforo de precio de Regular dentro del promedio |
+| Gasolinera cara | `#DC2626` | Semáforo de precio de Regular por encima del promedio |
+| Gasolinera sin dato | `#6B7280` | Estación sin precio de Regular |
+| Ruta con guía activa | `#16A34A` | Polilínea durante la conducción guiada |
+| Ruta sin guía | `#2563EB` | Polilínea de la ruta mostrada |
+| Contorno de ruta | `#FFFFFF` | Contorno blanco bajo la polilínea |
 
 ---
 

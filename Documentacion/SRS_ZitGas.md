@@ -32,7 +32,7 @@ El software ZitGas tiene como objetivo ayudar al conductor a decidir en qué gas
 
 ## 1.2 Alcance
 
-El sistema ZitGas incluye las siguientes capacidades: la descarga automática del catálogo de gasolineras desde una API externa y su almacenamiento local persistente, con alta y edición manual de estaciones; el monitoreo continuo de la ubicación del usuario; la búsqueda de zonas mediante una caja de texto con autocompletado o mediante un minimapa; un menú principal minimalista que muestra únicamente las gasolineras cercanas y sus precios; el trazado gráfico de rutas en un mapa interno con ordenamiento por proximidad; la redirección rápida hacia Google Maps; la guía de navegación por voz; el registro del vehículo del usuario para deducir su rendimiento en kilómetros por litro; el cálculo del costo total real de cargar en cada estación; y el control del sistema mediante consultas de voz con respuestas habladas.
+El sistema ZitGas incluye las siguientes capacidades: la descarga automática del catálogo de gasolineras desde una API externa y su almacenamiento local persistente, con alta y edición manual de estaciones; el monitoreo continuo de la ubicación del usuario; la búsqueda de zonas mediante una caja de texto con autocompletado o mediante un minimapa; un menú principal minimalista que muestra únicamente las gasolineras cercanas y sus precios; el trazado gráfico de rutas en un mapa interno a pantalla completa, con teselas de MapTiler y su atribución, y con ordenamiento por proximidad; la redirección rápida hacia Google Maps; la guía de navegación por voz; el registro del vehículo del usuario para deducir su rendimiento en kilómetros por litro; el cálculo del costo total real de cargar en cada estación; y el control del sistema mediante consultas de voz con respuestas habladas.
 
 El sistema excluye lo siguiente: la eliminación de estaciones por parte del usuario, ya que el usuario puede registrar y editar estaciones manualmente, pero no eliminarlas; el procesamiento de pagos o facturación; la verificación física de los litros despachados por las bombas; la integración con tráfico vehicular en tiempo real dentro del cálculo interno de desvío; y la sincronización de información entre varios usuarios mediante servicios en la nube. Asimismo, la aplicación no está diseñada para sistemas operativos distintos de Android.
 
@@ -62,6 +62,8 @@ A continuación se describen los integrantes del equipo y sus roles. Los nombres
 | HttpURLConnection | Clase estándar de Java/Android empleada para realizar peticiones HTTP a servicios web. |
 | Jetpack Compose | Kit de herramientas declarativo de Android para construir interfaces de usuario. |
 | OSRM | Open Source Routing Machine; motor de cálculo de rutas basado en datos de OpenStreetMap. |
+| MapTiler | Proveedor de teselas cartográficas, basadas en datos de OpenStreetMap, que se utiliza como mapa base. |
+| Tesela | Fragmento cuadrado de imagen que, junto con otros, forma el mapa base. |
 | Haversine | Fórmula que calcula la distancia sobre la superficie de una esfera a partir de coordenadas. |
 | km/L | Kilómetros recorridos por cada litro de combustible; medida del rendimiento del vehículo. |
 | Re-routing | Recálculo automático de la ruta cuando el conductor se aleja de la trayectoria prevista. |
@@ -81,15 +83,15 @@ ZitGas es un producto independiente y autocontenido que se ejecuta en el disposi
 
 ### 2.1.1 Interacciones del Sistema con Entidades Externas
 
-El sistema interactúa con cuatro entidades externas. La primera es la API de datos de gasolineras, de la cual obtiene el catálogo de estaciones con sus ubicaciones y precios vigentes. La segunda es el servicio de cálculo de rutas, que devuelve la trayectoria por calles, la distancia, el tiempo estimado y las maniobras. La tercera es el sensor de ubicación del dispositivo, que entrega las coordenadas del usuario de manera continua. La cuarta son los servicios de voz del sistema operativo, que permiten reconocer las consultas del usuario y reproducir las respuestas habladas. Adicionalmente, el sistema se comunica con la aplicación Google Maps instalada en el dispositivo para delegar la navegación externa cuando el usuario así lo solicita.
+El sistema interactúa con cinco entidades externas. La primera es la API de datos de gasolineras, de la cual obtiene el catálogo de estaciones con sus ubicaciones y precios vigentes. La segunda es el servicio de cálculo de rutas, que devuelve la trayectoria por calles, la distancia, el tiempo estimado y las maniobras. La tercera es el sensor de ubicación del dispositivo, que entrega las coordenadas del usuario de manera continua. La cuarta son los servicios de voz del sistema operativo, que permiten reconocer las consultas del usuario y reproducir las respuestas habladas. La quinta es el proveedor de teselas MapTiler, que entrega las imágenes del mapa base en estilo claro u oscuro. Adicionalmente, el sistema se comunica con la aplicación Google Maps instalada en el dispositivo para delegar la navegación externa cuando el usuario así lo solicita.
 
 ### 2.1.2 Interfaces Externas Restringidas
 
-Las interfaces externas están sujetas a las siguientes restricciones. La descarga del catálogo requiere conexión a internet; sin ella, el sistema opera únicamente con los datos almacenados localmente. Las funciones de ubicación requieren que el usuario conceda el permiso de ubicación precisa o aproximada. El reconocimiento de voz requiere que el usuario conceda el permiso de micrófono y que el dispositivo disponga de un servicio de reconocimiento de voz. La redirección a Google Maps depende de que dicha aplicación o un navegador web estén instalados.
+Las interfaces externas están sujetas a las siguientes restricciones. La descarga del catálogo y de las teselas del mapa base requiere conexión a internet, y las teselas además requieren una clave de MapTiler configurada en el entorno de compilación; sin ella, el sistema opera únicamente con los datos almacenados localmente. Las funciones de ubicación requieren que el usuario conceda el permiso de ubicación precisa o aproximada. El reconocimiento de voz requiere que el usuario conceda el permiso de micrófono y que el dispositivo disponga de un servicio de reconocimiento de voz. La redirección a Google Maps depende de que dicha aplicación o un navegador web estén instalados.
 
 ### 2.1.3 Diagrama de contexto del sistema (descriptivo)
 
-En el centro del diagrama de contexto se encuentra el sistema ZitGas. A su izquierda se ubica el actor Conductor, que le envía consultas por voz o por pantalla, el registro de su vehículo y la selección de zonas, y recibe de él recomendaciones, rutas e indicaciones habladas. En la parte superior se ubica la API de gasolineras, que envía al sistema el catálogo de estaciones y precios. En la parte inferior derecha se ubica el servicio de rutas, al que el sistema envía coordenadas de origen y destino y del que recibe la trayectoria y las maniobras. En la parte superior derecha se ubica el sensor de ubicación, que alimenta continuamente las coordenadas actuales. Finalmente, en la parte inferior izquierda se encuentran los servicios de voz del sistema operativo y la aplicación Google Maps, con los cuales el sistema intercambia audio, texto y solicitudes de navegación externa.
+En el centro del diagrama de contexto se encuentra el sistema ZitGas. A su izquierda se ubica el actor Conductor, que le envía consultas por voz o por pantalla, el registro de su vehículo y la selección de zonas, y recibe de él recomendaciones, rutas e indicaciones habladas. En la parte superior se ubica la API de gasolineras, que envía al sistema el catálogo de estaciones y precios. En la parte inferior derecha se ubica el servicio de rutas, al que el sistema envía coordenadas de origen y destino y del que recibe la trayectoria y las maniobras, junto con el proveedor de teselas, del que recibe las imágenes del mapa base. En la parte superior derecha se ubica el sensor de ubicación, que alimenta continuamente las coordenadas actuales. Finalmente, en la parte inferior izquierda se encuentran los servicios de voz del sistema operativo y la aplicación Google Maps, con los cuales el sistema intercambia audio, texto y solicitudes de navegación externa.
 
 ## 2.2 Funcionalidad del producto
 
@@ -98,7 +100,7 @@ El producto se organiza en los siguientes módulos funcionales:
 1. Módulo de catálogo y persistencia: descarga del catálogo desde la API y almacenamiento local en Room, con alta y edición manual de estaciones y sin posibilidad de eliminación por el usuario.
 2. Módulo de ubicación y zonas: monitoreo continuo de ubicación, búsqueda de zonas con autocompletado y selección mediante minimapa.
 3. Módulo de inicio: pantalla minimalista con las gasolineras cercanas y sus precios.
-4. Módulo de rutas y navegación: trazado gráfico en el mapa interno, ordenamiento por proximidad, guía de voz, recálculo automático y redirección a Google Maps.
+4. Módulo de rutas y navegación: mapa interno a pantalla completa con capas flotantes y marcadores por semáforo de precio, trazado gráfico de la ruta, ordenamiento por proximidad, guía de voz con banner compacto, recálculo automático, recentrado y redirección a Google Maps.
 5. Módulo de vehículo y calculadora: registro de marca y modelo, deducción del rendimiento y cálculo del costo total real.
 6. Módulo de control por voz: consultas por micrófono y respuestas habladas con la justificación financiera.
 7. Módulo de configuración: ajustes de ubicación, voz, apariencia y actualización del catálogo.
@@ -249,7 +251,7 @@ El dispositivo debe contar con al menos 2 GB de memoria RAM, 200 MB de almacenam
 |---|---|
 | Número | RF-06 |
 | Nombre | Selección de zona mediante minimapa |
-| Descripción | El sistema debe permitir fijar la ubicación de referencia tocando un punto en un minimapa. |
+| Descripción | El sistema debe permitir fijar la ubicación de referencia tocando un punto en un minimapa que muestre la ubicación guardada y las gasolineras cercanas, se centre al cambiar la ubicación guardada, muestre la atribución del proveedor de teselas y no desplace la página de Configuración mientras el usuario lo arrastra. |
 | Tipo | Requisito |
 | Fuente | Funcionalidad clave 2 |
 | Prioridad | Media |
@@ -279,7 +281,7 @@ El dispositivo debe contar con al menos 2 GB de memoria RAM, 200 MB de almacenam
 |---|---|
 | Número | RF-09 |
 | Nombre | Trazado gráfico de rutas |
-| Descripción | El sistema debe trazar en el mapa interno la ruta por calles desde la ubicación del usuario hasta la estación seleccionada. |
+| Descripción | El sistema debe trazar en el mapa interno la ruta por calles desde la ubicación del usuario hasta la estación seleccionada, con un contorno blanco bajo la trayectoria. El mapa debe usar teselas de MapTiler en estilo claro u oscuro según el tema de la aplicación y mostrar de forma visible la atribución "© MapTiler © OpenStreetMap contributors". La ubicación del usuario debe indicarse en azul y cada gasolinera con el color del semáforo de precio de Regular respecto al promedio (verde, amarillo, rojo o gris si no hay dato), sin ventanas de información emergentes; los datos de la estación seleccionada se muestran en una tarjeta inferior que puede ocultarse. |
 | Tipo | Requisito |
 | Fuente | Funcionalidad clave 4 |
 | Prioridad | Alta |
@@ -289,7 +291,7 @@ El dispositivo debe contar con al menos 2 GB de memoria RAM, 200 MB de almacenam
 |---|---|
 | Número | RF-10 |
 | Nombre | Guía de navegación por voz y recálculo |
-| Descripción | El sistema debe anunciar por voz cada maniobra y recalcular la ruta automáticamente cuando el conductor se aleje más de 100 metros de la trayectoria. |
+| Descripción | El sistema debe anunciar por voz cada maniobra y recalcular la ruta automáticamente cuando el conductor se aleje más de 100 metros de la trayectoria. La guía debe mostrarse en un banner compacto de una línea con la maniobra vigente y un botón para ver el destino, la distancia, el rumbo y los controles de paso. Si el usuario arrastra el mapa durante la guía, debe aparecer un botón para recentrar en su ubicación. |
 | Tipo | Requisito |
 | Fuente | Funcionalidad clave 4 |
 | Prioridad | Alta |
@@ -381,7 +383,7 @@ El dispositivo debe contar con al menos 2 GB de memoria RAM, 200 MB de almacenam
 |---|---|
 | Número | RNF-03 |
 | Nombre | Usabilidad durante la conducción |
-| Descripción | Las funciones principales deben poder operarse por voz, con textos legibles y controles de tamaño adecuado para minimizar la distracción. |
+| Descripción | Las funciones principales deben poder operarse por voz, con textos legibles y controles de tamaño adecuado para minimizar la distracción. El gesto de deslizar para abrir el menú lateral debe estar desactivado en las pantallas de Mapa y Configuración para no interferir con el arrastre del mapa; el botón de menú debe seguir disponible. |
 | Tipo | Usabilidad |
 | Fuente | Perfil del conductor |
 | Prioridad | Alta |
@@ -411,7 +413,7 @@ El dispositivo debe contar con al menos 2 GB de memoria RAM, 200 MB de almacenam
 |---|---|
 | Número | RNF-06 |
 | Nombre | Privacidad y permisos |
-| Descripción | El sistema debe solicitar explícitamente los permisos de ubicación y micrófono y no transmitir la ubicación del usuario a terceros distintos del servicio de rutas. |
+| Descripción | El sistema debe solicitar explícitamente los permisos de ubicación y micrófono y no transmitir la ubicación del usuario a terceros, salvo el área del mapa visible, que se envía a los proveedores de teselas (MapTiler) y de rutas (OSRM) para mostrar el mapa y calcular la ruta. |
 | Tipo | Seguridad |
 | Fuente | Normativa de plataforma Android |
 | Prioridad | Alta |
@@ -431,7 +433,7 @@ El dispositivo debe contar con al menos 2 GB de memoria RAM, 200 MB de almacenam
 |---|---|
 | Número | RNF-08 |
 | Nombre | Compatibilidad |
-| Descripción | El sistema debe funcionar en dispositivos con Android 7.0 (API 24) o superior y adaptarse a modo claro y oscuro. |
+| Descripción | El sistema debe funcionar en dispositivos con Android 7.0 (API 24) o superior y adaptarse a modo claro y oscuro, incluido el estilo del mapa base. |
 | Tipo | Portabilidad |
 | Fuente | Restricciones de software |
 | Prioridad | Media |

@@ -39,8 +39,12 @@
    - Marcadores diferenciados: la posición del usuario en azul y las gasolineras con el color del semáforo de precio (verde, amarillo, rojo o gris sin dato).
    - Estilo oscuro de MapTiler en modo oscuro y estilo claro en modo claro, en el mapa y en el mini-mapa de Configuración.
    - Botón **Ocultar lista / Mostrar gasolineras** con su color original del tema.
-   - Atribución visible en el mapa y en el mini-mapa.
-   - Mapa y mini-mapa: el arrastre no desplaza la página de Configuración, y el recentrado solo ocurre cuando cambia la ubicación guardada (buscador, sugerencia o toque).
+   - Atribución visible "© MapTiler © OpenStreetMap contributors" en el mapa y en el mini-mapa.
+   - Botón flotante para recentrar en la ubicación del usuario: aparece durante la guía cuando el usuario arrastra el mapa. El mapa se centra al cambiar la estación seleccionada (sin guía) o la ubicación (con guía), no en cada recomposición.
+   - Ruta con contorno blanco bajo la polilínea.
+   - Marcadores sin burbujas de información: los datos se muestran en la tarjeta inferior. Mini-mapa con marcadores de la ubicación guardada y de las gasolineras cercanas.
+   - Mini-mapa de Configuración: el arrastre no desplaza la página y el mapa se centra al cambiar la ubicación guardada (buscador, sugerencia o toque).
+   - Mapa principal: se centra al cambiar la estación seleccionada y, durante la guía, en la posición del usuario.
    - El gesto de deslizar para abrir el menú lateral queda desactivado en el mapa y en Configuración; el botón ☰ sigue disponible.
    - Verificado en el Xiaomi: cambio de ubicación con sugerencias, arrastre del mapa sin mover la página, estilos claro y oscuro y banner compacto.
 
@@ -58,6 +62,10 @@
 - [x] Consultas por voz (`SpeechRecognizer`) y respuestas habladas (`TextToSpeech`) en toda la aplicación.
 - [x] Pantalla de Inicio limpia orientada al conductor y módulo independiente de Configuración.
 - [x] **Recálculo automático de ruta (Re-routing > 100 m):** detecta en tiempo real la desviación perpendicular sobre los tramos de la polilínea activa y recalcula automáticamente la ruta OSRM + indicaciones por voz al superar los 100 metros.
+- [x] **Mapa base MapTiler** (`data/map/TileSources.kt`, estilos `streets-v2` y `streets-v2-dark`, clave en `local.properties` expuesta con `BuildConfig`) con atribución visible en el mapa y en el mini-mapa.
+- [x] **Mapa a pantalla completa con capas flotantes:** banner de guía compacto ("Más"/"Menos"), botón "Ocultar lista / Mostrar gasolineras", botón de recentrar durante la guía, ruta con contorno blanco y marcadores por semáforo de precio (usuario en azul).
+- [x] **Mini-mapa de Configuración:** marcadores de ubicación y gasolineras cercanas, centrado al cambiar la ubicación guardada y contención del scroll mientras el dedo está sobre el mapa.
+- [x] Gesto de deslizar para abrir el menú lateral desactivado en Mapa y Configuración (el botón ☰ sigue activo) y estilo de mapa según el tema claro/oscuro.
 - [x] **Migración de Vehículo e Historial de Cálculos a Room SQLite v2 (`zitgas_room.db`):** el perfil vehicular (`vehiculos`) se migró de `SharedPreferences` a Room con migración no destructiva `MIGRATION_1_2`, habilitando además la tabla relacional `historial_calculos` conectada a `PantallaCalculadoraDesvios.kt`, `PantallaMiVehiculo.kt` y `VozAsistenteHelper.kt`.
 
 ---
