@@ -111,7 +111,7 @@ El usuario objetivo es el conductor particular o de trabajo de un vehículo de c
 
 ### 2.4.1 Restricciones de Software
 
-El sistema debe desarrollarse con Android Studio, en lenguaje Kotlin y con Jetpack Compose para la interfaz, organizando el código en paquetes por responsabilidad. La persistencia local debe implementarse con Room sobre SQLite. El consumo de servicios web debe realizarse mediante `HttpURLConnection`. Para la ubicación se emplean los servicios de ubicación de Android (`LocationManager`) y para los mapas la biblioteca OSMDroid. Para la voz se utilizan los componentes de reconocimiento y síntesis de voz del sistema operativo. El sistema debe ejecutarse en Android 7.0 (nivel de API 24) o superior.
+El sistema debe desarrollarse con Android Studio, en lenguaje Kotlin y con Jetpack Compose para la interfaz, organizando el código en paquetes por responsabilidad. La persistencia local debe implementarse con Room sobre SQLite. El consumo de servicios web debe realizarse mediante `HttpURLConnection`. Para la ubicación se emplean los servicios de ubicación de Android (`LocationManager`) y para los mapas la biblioteca OSMDroid, con teselas del proveedor MapTiler (la clave se configura en `local.properties`, fuera del control de versiones). Para la voz se utilizan los componentes de reconocimiento y síntesis de voz del sistema operativo. El sistema debe ejecutarse en Android 7.0 (nivel de API 24) o superior.
 
 ### 2.4.2 Restricciones de Hardware Mínimo
 

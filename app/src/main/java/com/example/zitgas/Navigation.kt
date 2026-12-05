@@ -90,6 +90,8 @@ fun ZitGasApp() {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        // En el mapa el deslizar lateral es para mover el mapa; el menú se abre con el botón ☰
+        gesturesEnabled = pantallaActual !is Pantalla.Mapa && pantallaActual !is Pantalla.Configuracion,
         drawerContent = {
             ModalDrawerSheet {
                 Column(

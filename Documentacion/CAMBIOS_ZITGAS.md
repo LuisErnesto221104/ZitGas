@@ -26,6 +26,23 @@
    - Nueva `PantallaConfiguracion.kt` concentra ajustes de ubicación (buscador de ciudad / mini-mapa / rastreo continuo), voz, modo oscuro manual/automático por sensor de luz y actualización del catálogo nacional CRE.
 9. **Renombre del paquete de código:**
    - El paquete pasó de `com.example.gazosmart` a `com.example.zitgas` (código, pruebas, `applicationId`/`namespace` en `build.gradle.kts` y carpeta `app/schemas/com.example.zitgas.data.room.ZitGasDatabase/`).
+10. **Mapa base con MapTiler:**
+   - Los servidores públicos de OpenStreetMap bloqueaban la app con HTTP 403 ("Access blocked"). Se cambió la fuente de teselas a MapTiler (`data/map/TileSources.kt`, estilo `streets-v2`).
+   - La clave se lee de `local.properties` (`maptiler.key`) y se expone con `BuildConfig`; el archivo está ignorado por git.
+   - Verificado en el Xiaomi: el mapa carga calles y la ruta OSRM se dibuja sin marca de agua.
+11. **Mapa a pantalla completa con capas flotantes:**
+   - El banner de guía y la barra de progreso ya no empujan el mapa; se dibujan como capa superior fija.
+   - La lista de gasolineras es una capa inferior con botón **Ocultar lista / Mostrar gasolineras**, para mover el mapa libremente.
+   - Verificado en el Xiaomi: el banner no se mueve al deslizar el mapa y la lista se oculta y se muestra.
+12. **Pulido de interacción y estilos del mapa:**
+   - Banner de guía compacto: una línea con la maniobra y el botón **Más** para ver destino y pasos.
+   - Marcadores diferenciados: la posición del usuario en azul y las gasolineras con el color del semáforo de precio (verde, amarillo, rojo o gris sin dato).
+   - Estilo oscuro de MapTiler en modo oscuro y estilo claro en modo claro, en el mapa y en el mini-mapa de Configuración.
+   - Botón **Ocultar lista / Mostrar gasolineras** con su color original del tema.
+   - Atribución visible en el mapa y en el mini-mapa.
+   - Mapa y mini-mapa: el arrastre no desplaza la página de Configuración, y el recentrado solo ocurre cuando cambia la ubicación guardada (buscador, sugerencia o toque).
+   - El gesto de deslizar para abrir el menú lateral queda desactivado en el mapa y en Configuración; el botón ☰ sigue disponible.
+   - Verificado en el Xiaomi: cambio de ubicación con sugerencias, arrastre del mapa sin mover la página, estilos claro y oscuro y banner compacto.
 
 ---
 

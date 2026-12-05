@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.luminance
 import com.example.zitgas.*
 import com.example.zitgas.data.api.CiudadGeocodingService
 import com.example.zitgas.data.location.UbicacionGpsHelper
@@ -30,7 +31,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import android.graphics.Color as AndroidColor
+import com.example.zitgas.data.map.TileSources
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
@@ -45,6 +47,10 @@ fun PantallaConfiguracion(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val configActual = GasolineraRepository.configuracionUbicacion
+    val cercanasMini = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 40)
+        .filter { it.activa && it.latitud != null && it.longitud != null }
+    val promedioRegularMini = cercanasMini.mapNotNull { it.precioRegular }.filter { it > 0.0 }
+        .let { if (it.isEmpty()) null else it.average() }
     val rastreoContinuo = GasolineraRepository.rastreoUbicacionContinuo
     val sincronizando = GasolineraRepository.sincronizandoApi
     val ultimaSync = GasolineraRepository.ultimaSincronizacionApi
@@ -53,7 +59,7 @@ fun PantallaConfiguracion(
     val luxActual = SensoresDispositivoHelper.recordarLuxAmbiental(context).value
 
     DisposableEffect(context) {
-        Configuration.getInstance().userAgentValue = context.packageName
+        Configuration.getInstance().userAgentValue = "ZitGas/1.0 (Android)"
         onDispose { }
     }
 
@@ -245,17 +251,32 @@ fun PantallaConfiguracion(
                             .fillMaxWidth()
                             .height(230.dp)
                     ) {
+                        val esOscuroMapa = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                        val ultimoCentradoMini = remember { CentradoHolder() }
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
                                 MapView(ctx).apply {
-                                    setTileSource(TileSourceFactory.MAPNIK)
+                                    setTileSource(TileSources.paraTema(esOscuroMapa))
                                     setMultiTouchControls(true)
+                                    // Mientras el dedo esté sobre el mapa, la página no debe desplazarse
+                                    setOnTouchListener { v, ev ->
+                                        when (ev.actionMasked) {
+                                            android.view.MotionEvent.ACTION_DOWN,
+                                            android.view.MotionEvent.ACTION_MOVE -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                                            android.view.MotionEvent.ACTION_UP,
+                                            android.view.MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+                                        }
+                                        false
+                                    }
                                     controller.setZoom(12.5)
                                     controller.setCenter(GeoPoint(configActual.latitud, configActual.longitud))
                                 }
                             },
                             update = { mapView ->
+                                TileSources.paraTema(esOscuroMapa).let { fuente ->
+                                    if (mapView.tileProvider.tileSource.name() != fuente.name()) mapView.setTileSource(fuente)
+                                }
                                 mapView.overlays.clear()
                                 val receiver = object : MapEventsReceiver {
                                     override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
@@ -278,14 +299,35 @@ fun PantallaConfiguracion(
 
                                 val marker = Marker(mapView).apply {
                                     position = GeoPoint(configActual.latitud, configActual.longitud)
-                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                                    icon = iconoCirculo(mapView.context, AndroidColor.parseColor("#2563EB"), 22)
                                     title = configActual.nombreZona
                                 }
                                 mapView.overlays.add(marker)
+
+                                cercanasMini.forEach { g ->
+                                    mapView.overlays.add(Marker(mapView).apply {
+                                        position = GeoPoint(g.latitud!!, g.longitud!!)
+                                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                                        icon = iconoCirculo(mapView.context, colorSemaforoPrecio(g.precioRegular, promedioRegularMini), 22)
+                                        title = g.nombre
+                                    })
+                                }
+                                // Centrar en la ubicación guardada cuando cambia (buscador, sugerencia o toque)
+                                val claveMini = "${configActual.latitud},${configActual.longitud}"
+                                if (claveMini != ultimoCentradoMini.clave) {
+                                    ultimoCentradoMini.clave = claveMini
+                                    mapView.controller.animateTo(GeoPoint(configActual.latitud, configActual.longitud))
+                                }
                                 mapView.invalidate()
                             }
                         )
                     }
+                    Text(
+                        text = TileSources.ATRIBUCION,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
 
                 HorizontalDivider()

@@ -81,7 +81,7 @@ La arquitectura propuesta integra en una sola aplicación nativa la obtención d
 
 ### 2.2.1 Arquitectura Física
 
-La arquitectura física describe los nodos de ejecución y las conexiones entre el dispositivo y los servicios externos. La aplicación se instala y ejecuta íntegramente en el dispositivo Android; allí residen la base de datos local y el acceso a los sensores. Las únicas dependencias de red son la API de la CRE, el servicio de rutas OSRM, el servicio de geocodificación de ciudades y la aplicación Google Maps.
+La arquitectura física describe los nodos de ejecución y las conexiones entre el dispositivo y los servicios externos. La aplicación se instala y ejecuta íntegramente en el dispositivo Android; allí residen la base de datos local y el acceso a los sensores. Las únicas dependencias de red son la API de la CRE, el servicio de rutas OSRM, el servicio de geocodificación de ciudades, el proveedor de teselas MapTiler para el mapa base y la aplicación Google Maps.
 
 ```plantuml
 @startuml
@@ -111,7 +111,7 @@ node "Dispositivo Android (API 24 o superior)" as DEV {
 node "Servidor de datos CRE\n(API REST)" <<server>> as CRE
 node "Servidor OSRM\n(Routing API)" <<server>> as OSRM
 node "Servicio de geocodificación\n(Nominatim)" <<server>> as GEO
-node "Servidor de teselas\n(OpenStreetMap)" <<server>> as TILES
+node "Servidor de teselas\n(MapTiler, streets-v2)" <<server>> as TILES
 
 APK -- DB : lectura / escritura\n(Room)
 APK ..> GPS : <<usa>>

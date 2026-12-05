@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -28,9 +29,12 @@ import com.example.zitgas.data.api.OsrmRoutingService
 import com.example.zitgas.data.location.UbicacionGpsHelper
 import com.example.zitgas.data.sensors.SensoresDispositivoHelper
 import com.example.zitgas.data.voice.VozAsistenteHelper
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.ui.text.style.TextOverflow
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import com.example.zitgas.data.map.TileSources
 import org.osmdroid.util.GeoPoint
+import android.view.MotionEvent
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
@@ -58,7 +62,7 @@ fun PantallaMapa(
     val context = LocalContext.current
 
     DisposableEffect(context) {
-        Configuration.getInstance().userAgentValue = context.packageName
+        Configuration.getInstance().userAgentValue = "ZitGas/1.0 (Android)"
         onDispose { }
     }
 
@@ -110,6 +114,10 @@ fun PantallaMapa(
         }
     }
 
+    val promedioRegular = remember(estacionesMapa) {
+        estacionesMapa.mapNotNull { it.gasolinera.precioRegular }.filter { it > 0.0 }
+            .let { if (it.isEmpty()) null else it.average() }
+    }
     val seleccionada = estacionesMapa.firstOrNull { it.gasolinera.id == idSeleccionado }
         ?: estacionesMapa.firstOrNull()
 
@@ -121,6 +129,12 @@ fun PantallaMapa(
         mutableStateOf(iniciarGuiadoAutomatico)
     }
     var pasoActualIdx by remember { mutableIntStateOf(0) }
+    var panelInferiorVisible by remember { mutableStateOf(true) }
+    var seguirUsuario by remember { mutableStateOf(true) }
+    var bannerExpandido by remember { mutableStateOf(false) }
+    val esOscuro = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val ultimoCentrado = remember { CentradoHolder() }
+    LaunchedEffect(modoConduccionGuiada) { if (modoConduccionGuiada) seguirUsuario = true }
 
     // Calcular ruta gráfica real (OSRM con fallback geodésico) al seleccionar gasolinera
     LaunchedEffect(seleccionada?.gasolinera?.id) {
@@ -225,121 +239,31 @@ fun PantallaMapa(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Banner gráfico estilo Google Maps cuando la conducción guiada está activa
-        if (modoConduccionGuiada && seleccionada != null) {
-            val pasos = rutaActual?.pasos.orEmpty()
-            val pasoSeguro = pasos.getOrNull(pasoActualIdx.coerceIn(0, (pasos.size - 1).coerceAtLeast(0)))
-            Surface(
-                color = if (recalculandoDesvio) Color(0xFFD97706) else Color(0xFF15803D),
-                contentColor = Color.White,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (recalculandoDesvio) {
-                                "Recalculando ruta por desvío..."
-                            } else {
-                                pasoSeguro?.instruccion ?: "Dirígete hacia ${seleccionada.gasolinera.nombre}"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = {
-                                modoConduccionGuiada = false
-                                VozAsistenteHelper.detenerHabla()
-                            }
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Finalizar guía", tint = Color.White)
-                        }
-                    }
-
-                    val distRutaTxt = rutaActual?.let { String.format(Locale.US, "%.1f km • ~%d min", it.distanciaTotalKm, it.duracionMinutos) }
-                        ?: formatearDistanciaMapa(seleccionada.distanciaDirectaKm)
-                    val brujulaTxt = azimutBrujula?.let { " • Rumbo actual: $it° ${SensoresDispositivoHelper.direccionCardinal(it)}" }.orEmpty()
-
-                    Text(
-                        text = "Destino: ${seleccionada.gasolinera.nombre} ($distRutaTxt)$brujulaTxt",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFDCFCE7)
-                    )
-
-                    if (pasos.size > 1) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            TextButton(
-                                onClick = {
-                                    if (pasoActualIdx > 0) {
-                                        pasoActualIdx--
-                                        VozAsistenteHelper.hablar(pasos[pasoActualIdx].instruccion, forzar = true)
-                                    }
-                                },
-                                enabled = pasoActualIdx > 0
-                            ) {
-                                Text("< Paso ant.", color = Color.White)
-                            }
-                            TextButton(
-                                onClick = {
-                                    pasoSeguro?.let { VozAsistenteHelper.hablar(it.instruccion, forzar = true) }
-                                }
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
-                                Text("Repetir voz (${pasoActualIdx + 1}/${pasos.size})", color = Color.White)
-                            }
-                            TextButton(
-                                onClick = {
-                                    if (pasoActualIdx < pasos.lastIndex) {
-                                        pasoActualIdx++
-                                        VozAsistenteHelper.hablar(pasos[pasoActualIdx].instruccion, forzar = true)
-                                    }
-                                },
-                                enabled = pasoActualIdx < pasos.lastIndex
-                            ) {
-                                Text("Sig. paso >", color = Color.White)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (calculandoRuta || recalculandoDesvio) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
+    Box(modifier = Modifier.fillMaxSize()) {
 
         // Mapa interactivo con ruta trazada por calles
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     MapView(ctx).apply {
-                        setTileSource(TileSourceFactory.MAPNIK)
+                        setTileSource(TileSources.paraTema(esOscuro))
                         setMultiTouchControls(true)
                         controller.setZoom(14.5)
                         controller.setCenter(GeoPoint(configUbicacion.latitud, configUbicacion.longitud))
+                        setOnTouchListener { _, ev ->
+                            if (ev.actionMasked == MotionEvent.ACTION_MOVE) seguirUsuario = false
+                            false
+                        }
                     }
                 },
                 update = { mapView ->
+                    TileSources.paraTema(esOscuro).let { fuente ->
+                        if (mapView.tileProvider.tileSource.name() != fuente.name()) mapView.setTileSource(fuente)
+                    }
                     mapView.overlays.clear()
 
                     val puntoUsuario = GeoPoint(configUbicacion.latitud, configUbicacion.longitud)
@@ -347,6 +271,11 @@ fun PantallaMapa(
                     // Trazo gráfico de la ruta real por calles (estilo Google Maps)
                     val puntosRuta = rutaActual?.puntosPolilinea
                     if (!puntosRuta.isNullOrEmpty()) {
+                        mapView.overlays.add(Polyline().apply {
+                            setPoints(puntosRuta.map { GeoPoint(it.first, it.second) })
+                            outlinePaint.color = AndroidColor.parseColor("#FFFFFF")
+                            outlinePaint.strokeWidth = 17f
+                        })
                         val poly = Polyline().apply {
                             setPoints(puntosRuta.map { GeoPoint(it.first, it.second) })
                             outlinePaint.color = if (modoConduccionGuiada) {
@@ -369,7 +298,8 @@ fun PantallaMapa(
                     // Marcador del usuario
                     val markerUsuario = Marker(mapView).apply {
                         position = puntoUsuario
-                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        icon = iconoCirculo(mapView.context, AndroidColor.parseColor("#2563EB"), 22)
                         title = "Tu ubicación (${configUbicacion.nombreZona})"
                     }
                     mapView.overlays.add(markerUsuario)
@@ -377,35 +307,187 @@ fun PantallaMapa(
                     // Marcadores de las gasolineras más cercanas
                     estacionesMapa.forEach { item ->
                         val esSel = item.gasolinera.id == seleccionada?.gasolinera?.id
+                        val colorPrecio = when (CalculosEngine.clasificarSemaforoPrecio(item.gasolinera.precioRegular, promedioRegular)) {
+                            SemaforoPrecio.VERDE -> AndroidColor.parseColor("#16A34A")
+                            SemaforoPrecio.AMARILLO -> AndroidColor.parseColor("#F59E0B")
+                            SemaforoPrecio.ROJO -> AndroidColor.parseColor("#DC2626")
+                            null -> AndroidColor.parseColor("#6B7280")
+                        }
                         val m = Marker(mapView).apply {
                             position = GeoPoint(item.latitud, item.longitud)
-                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                            icon = iconoCirculo(mapView.context, colorPrecio, if (esSel) 34 else 26)
                             title = "${item.gasolinera.nombre} (${formatearDistanciaMapa(item.distanciaDirectaKm)})"
                             val regTxt = item.gasolinera.precioRegular?.let { "Reg: $${String.format(Locale.US, "%.2f", it)}" }.orEmpty()
                             val premTxt = item.gasolinera.precioPremium?.let { "Prem: $${String.format(Locale.US, "%.2f", it)}" }.orEmpty()
                             snippet = listOf(regTxt, premTxt).filter { it.isNotEmpty() }.joinToString(" | ")
                             setOnMarkerClickListener { marker, _ ->
                                 idSeleccionado = item.gasolinera.id
-                                marker.showInfoWindow()
                                 true
                             }
                         }
                         mapView.overlays.add(m)
-                        if (esSel) m.showInfoWindow()
+                        if (esSel) Unit
                     }
 
-                    if (modoConduccionGuiada) {
-                        mapView.controller.animateTo(puntoUsuario)
-                    } else if (seleccionada != null) {
-                        val midLat = (configUbicacion.latitud + seleccionada.latitud) / 2.0
-                        val midLon = (configUbicacion.longitud + seleccionada.longitud) / 2.0
-                        mapView.controller.animateTo(GeoPoint(midLat, midLon))
+                    val claveCentrado = if (modoConduccionGuiada) {
+                        if (seguirUsuario) "g:${configUbicacion.latitud},${configUbicacion.longitud}" else null
+                    } else {
+                        seleccionada?.let { "s:${it.gasolinera.id}" }
+                    }
+                    if (claveCentrado != null && claveCentrado != ultimoCentrado.clave) {
+                        ultimoCentrado.clave = claveCentrado
+                        if (modoConduccionGuiada) {
+                            mapView.controller.animateTo(puntoUsuario)
+                        } else if (seleccionada != null) {
+                            val midLat = (configUbicacion.latitud + seleccionada.latitud) / 2.0
+                            val midLon = (configUbicacion.longitud + seleccionada.longitud) / 2.0
+                            mapView.controller.animateTo(GeoPoint(midLat, midLon))
+                        }
                     }
                     mapView.invalidate()
                 }
             )
         }
 
+        // Capa superior flotante: banner de guía y progreso (no empuja al mapa)
+        Column(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+        // Banner compacto: una línea con la maniobra; "Más" muestra destino y pasos
+        if (modoConduccionGuiada && seleccionada != null) {
+            val pasos = rutaActual?.pasos.orEmpty()
+            val pasoSeguro = pasos.getOrNull(pasoActualIdx.coerceIn(0, (pasos.size - 1).coerceAtLeast(0)))
+            Surface(
+                color = if (recalculandoDesvio) Color(0xFFD97706) else Color(0xFF15803D),
+                contentColor = Color.White,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (recalculandoDesvio) {
+                                "Recalculando ruta por desvío..."
+                            } else {
+                                pasoSeguro?.instruccion ?: "Dirígete hacia ${seleccionada.gasolinera.nombre}"
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = { bannerExpandido = !bannerExpandido }) {
+                            Text(if (bannerExpandido) "Menos" else "Más", color = Color.White)
+                        }
+                        IconButton(
+                            onClick = {
+                                modoConduccionGuiada = false
+                                VozAsistenteHelper.detenerHabla()
+                            }
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Finalizar guía", tint = Color.White)
+                        }
+                    }
+
+                    if (bannerExpandido) {
+                        val distRutaTxt = rutaActual?.let { String.format(Locale.US, "%.1f km • ~%d min", it.distanciaTotalKm, it.duracionMinutos) }
+                            ?: formatearDistanciaMapa(seleccionada.distanciaDirectaKm)
+                        val brujulaTxt = azimutBrujula?.let { " • Rumbo actual: $it° ${SensoresDispositivoHelper.direccionCardinal(it)}" }.orEmpty()
+
+                        Text(
+                            text = "Destino: ${seleccionada.gasolinera.nombre} ($distRutaTxt)$brujulaTxt",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFDCFCE7)
+                        )
+
+                        if (pasos.size > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        if (pasoActualIdx > 0) {
+                                            pasoActualIdx--
+                                            VozAsistenteHelper.hablar(pasos[pasoActualIdx].instruccion, forzar = true)
+                                        }
+                                    },
+                                    enabled = pasoActualIdx > 0
+                                ) {
+                                    Text("< Paso ant.", color = Color.White)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        pasoSeguro?.let { VozAsistenteHelper.hablar(it.instruccion, forzar = true) }
+                                    }
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.White)
+                                    Text("Repetir voz (${pasoActualIdx + 1}/${pasos.size})", color = Color.White)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        if (pasoActualIdx < pasos.lastIndex) {
+                                            pasoActualIdx++
+                                            VozAsistenteHelper.hablar(pasos[pasoActualIdx].instruccion, forzar = true)
+                                        }
+                                    },
+                                    enabled = pasoActualIdx < pasos.lastIndex
+                                ) {
+                                    Text("Sig. paso >", color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (calculandoRuta || recalculandoDesvio) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        }
+
+        if (modoConduccionGuiada && !seguirUsuario) {
+            SmallFloatingActionButton(
+                onClick = {
+                    seguirUsuario = true
+                    ultimoCentrado.clave = null
+                },
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)
+            ) {
+                Icon(Icons.Default.Place, contentDescription = "Centrar en mi ubicación")
+            }
+        }
+
+        // Capa inferior flotante: botón para ocultar/mostrar y panel de gasolineras
+        Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), shape = MaterialTheme.shapes.small) {
+                Text(
+                    text = TileSources.ATRIBUCION,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            Spacer(modifier = Modifier.weight(1f))
+            TextButton(onClick = { panelInferiorVisible = !panelInferiorVisible }) {
+                Text(if (panelInferiorVisible) "Ocultar lista" else "Mostrar gasolineras")
+            }
+        }
+        if (panelInferiorVisible) {
         // Panel inferior: primero las más cercanas + botones Conducir en App y Abrir en Google Maps
         Surface(
             tonalElevation = 4.dp,
@@ -536,6 +618,8 @@ fun PantallaMapa(
                 }
             }
         }
+        }
+        }
     }
 }
 
@@ -568,4 +652,40 @@ fun abrirRutaEnGoogleMaps(
             onError("No se encontró Google Maps o navegador instalado.")
         }
     }
+}
+
+
+/** Guarda la última posición de centrado sin disparar recomposición. */
+class CentradoHolder {
+    var clave: String? = null
+}
+
+private val iconosCirculo = HashMap<String, BitmapDrawable>()
+
+/** Círculo de color con borde blanco, generado en código (sin recursos extra). */
+fun iconoCirculo(context: android.content.Context, color: Int, diametroDp: Int): BitmapDrawable {
+    val clave = "$color-$diametroDp"
+    return iconosCirculo.getOrPut(clave) {
+        val px = (diametroDp * context.resources.displayMetrics.density).toInt()
+        val bmp = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        val radio = px / 2f
+        val relleno = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+        val borde = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = AndroidColor.WHITE
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = px * 0.14f
+        }
+        canvas.drawCircle(radio, radio, radio - borde.strokeWidth / 2f, relleno)
+        canvas.drawCircle(radio, radio, radio - borde.strokeWidth / 2f, borde)
+        BitmapDrawable(context.resources, bmp)
+    }
+}
+
+/** Color del semáforo de precio (verde, amarillo, rojo o gris sin dato). */
+fun colorSemaforoPrecio(precio: Double?, promedio: Double?): Int = when (CalculosEngine.clasificarSemaforoPrecio(precio, promedio)) {
+    SemaforoPrecio.VERDE -> AndroidColor.parseColor("#16A34A")
+    SemaforoPrecio.AMARILLO -> AndroidColor.parseColor("#F59E0B")
+    SemaforoPrecio.ROJO -> AndroidColor.parseColor("#DC2626")
+    null -> AndroidColor.parseColor("#6B7280")
 }
