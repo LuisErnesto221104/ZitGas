@@ -89,10 +89,11 @@ skinparam monochrome true
 skinparam shadowing false
 skinparam defaultFontName "Times New Roman"
 title Diagrama de Despliegue - ZitGas
+left to right direction
 
 node "Dispositivo Android (API 24 o superior)" as DEV {
   artifact "ZitGas.apk" as APK
-  database "zitgas_room.db\n(SQLite / Room)" as DB
+  node "zitgas_room.db\n(SQLite / Room)" <<database>> as DB
   node "Sensores y periféricos" as SEN {
     component "Receptor GPS /\nLocationManager\n(fused, GPS y red)" as GPS
     component "Sensor de luz" as LUZ
@@ -107,12 +108,12 @@ node "Dispositivo Android (API 24 o superior)" as DEV {
   artifact "Google Maps (app)" as GMAPS
 }
 
-cloud "Servidor de datos CRE\n(API REST)" as CRE
-cloud "Servidor OSRM\n(Routing API)" as OSRM
-cloud "Servicio de geocodificación\n(Nominatim)" as GEO
-cloud "Servidor de teselas\n(OpenStreetMap)" as TILES
+node "Servidor de datos CRE\n(API REST)" <<server>> as CRE
+node "Servidor OSRM\n(Routing API)" <<server>> as OSRM
+node "Servicio de geocodificación\n(Nominatim)" <<server>> as GEO
+node "Servidor de teselas\n(OpenStreetMap)" <<server>> as TILES
 
-APK --> DB : lectura / escritura\n(Room)
+APK -- DB : lectura / escritura\n(Room)
 APK ..> GPS : <<usa>>
 APK ..> LUZ : <<usa>>
 APK ..> MAG : <<usa>>
@@ -121,10 +122,10 @@ APK ..> TTS : <<usa>>
 MIC --> STT : audio
 TTS --> SPK : audio
 APK ..> GMAPS : Intent de navegación
-APK --> CRE : HTTPS GET\n(catálogo y precios)
-APK --> OSRM : HTTPS GET\n(ruta y maniobras)
-APK --> GEO : HTTPS GET\n(autocompletado)
-APK --> TILES : HTTPS GET\n(mapa base)
+APK -- CRE : HTTPS GET\n(catálogo y precios)
+APK -- OSRM : HTTPS GET\n(ruta y maniobras)
+APK -- GEO : HTTPS GET\n(autocompletado)
+APK -- TILES : HTTPS GET\n(mapa base)
 @enduml
 ```
 
@@ -141,9 +142,9 @@ title Diagrama de Paquetes - Estructura real
 
 package "Presentación" as P {
   package "screens" as P1
-  package "Components.kt" as P2
+  package "ui.components" as P2
   package "ui.theme" as P3
-  package "Navigation.kt" as P5
+  package "navigation (Navigation.kt)" as P5
 }
 
 package "Lógica de negocio" as D {
@@ -281,7 +282,7 @@ vehiculos ||--o{ historial : "genera\nON DELETE CASCADE"
 skinparam monochrome true
 skinparam shadowing false
 skinparam defaultFontName "Times New Roman"
-title Diagrama de Clases - Modelos de Dominio
+title Diagrama de Clases 1 de 2 - Modelo de dominio
 hide empty members
 
 enum TipoCombustible {
@@ -294,12 +295,6 @@ enum NivelSaturacion {
   BAJA
   MEDIA
   ALTA
-}
-
-enum SemaforoPrecio {
-  VERDE
-  AMARILLO
-  ROJO
 }
 
 enum OrigenDato {
@@ -326,7 +321,7 @@ class Gasolinera {
   - longitud : Double
   - esDatoApi : Boolean
   - esDatoSemilla : Boolean
-  + origenDato : OrigenDato
+  + /origenDato : OrigenDato
   + precioPorCombustible(tipo : TipoCombustible) : Double
   + tieneAlMenosUnCombustibleValido() : Boolean
 }
@@ -395,6 +390,35 @@ class ResultadoDesvio {
   - tieneEmpate : Boolean
 }
 
+Gasolinera "1" *-- "0..*" EvaluacionServicio : recibe
+Gasolinera "1" *-- "0..*" ReporteSaturacion : registra
+Gasolinera "1" o-- "0..*" HistorialCalculo : es evaluada en
+VehiculoUsuario "1" o-- "0..*" HistorialCalculo : genera
+Gasolinera ..> TipoCombustible : precioPorCombustible
+ReporteSaturacion ..> NivelSaturacion : clasifica
+ResultadoDesvio "*" --> "1" Gasolinera : evalúa
+ResultadoDesvio ..> VehiculoUsuario : usa rendimiento
+ConfiguracionUbicacion "1" <.. "*" Gasolinera : distancia desde
+@enduml
+```
+
+```plantuml
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+title Diagrama de Clases 2 de 2 - Servicios de cálculo y resultados
+left to right direction
+hide empty members
+
+enum TipoCombustible
+enum NivelSaturacion
+enum SemaforoPrecio {
+  VERDE
+  AMARILLO
+  ROJO
+}
+
 enum CriterioRecomendacion {
   MENOR_PRECIO
   MENOR_COSTO_ESTIMADO
@@ -402,10 +426,14 @@ enum CriterioRecomendacion {
   MENOR_ESPERA
 }
 
+class Gasolinera
+class EvaluacionServicio
+class ResultadoDesvio
+
 class ResultadoRecomendacion {
   - criterio : CriterioRecomendacion
   - hayDatosSuficientes : Boolean
-  - estacionesSugeridas : List
+  - estacionesSugeridas : List<Gasolinera>
   - valorDestacado : String
   - explicacionDetallada : String
 }
@@ -420,11 +448,11 @@ class EstadisticaCombustible {
 
 class MejorEvaluadaResultado {
   - promedioMaximo : Double
-  - estacionesEmpatadas : List
+  - estacionesEmpatadas : List<Gasolinera>
 }
 
 class RutaConduccion {
-  - puntosPolilinea : List
+  - puntosPolilinea : List<Pair<Double, Double>>
   - distanciaTotalKm : Double
   - duracionMinutos : Int
 }
@@ -437,41 +465,37 @@ class PasoRutaNavegacion {
 }
 
 class CalculosEngine <<utility>> {
-  + calcularCostoCarga(litros : Double, precio : Double) : Double
-  + calcularDistanciaExtraTotal(desvioIda : Double) : Double
-  + calcularLitrosConsumidosDesvio(dist : Double, kmL : Double) : Double
-  + calcularCostoExtraDesvio(litros : Double, precio : Double) : Double
-  + calcularCostoTotalEstimado(carga : Double, extra : Double) : Double
+  + calcularCostoCarga(litros : Double, precioPorLitro : Double) : Double
+  + calcularDistanciaExtraTotal(desvioIdaKm : Double) : Double
+  + calcularLitrosConsumidosDesvio(distanciaExtraTotalKm : Double, rendimientoKmL : Double) : Double
+  + calcularCostoExtraDesvio(litrosConsumidosDesvio : Double, precioPorLitro : Double) : Double
+  + calcularCostoTotalEstimado(costoCarga : Double, costoExtraDesvio : Double) : Double
   + calcularCalificacionIndividual(atencion : Int, limpieza : Int, rapidez : Int) : Double
-  + calcularPromedioServicioEstacion(evaluaciones : List) : Double
-  + obtenerEstacionesMejorEvaluadas(...) : MejorEvaluadaResultado
-  + calcularEstadisticasCombustible(...) : EstadisticaCombustible
-  + compararDesvios(lista : List, tipo : TipoCombustible, litros : Double, kmL : Double) : List
-  + generarRecomendacion(...) : ResultadoRecomendacion
-  + clasificarSemaforoPrecio(precio : Double, promedio : Double) : SemaforoPrecio
-  + clasificarSaturacion(vehiculos : Int) : NivelSaturacion
+  + calcularPromedioServicioEstacion(evaluacionesEstacion : List<EvaluacionServicio>) : Double?
+  + obtenerEstacionesMejorEvaluadas(gasolineras : List<Gasolinera>, todasEvaluaciones : List<EvaluacionServicio>) : MejorEvaluadaResultado?
+  + calcularEstadisticasCombustible(gasolineras : List<Gasolinera>, combustible : TipoCombustible) : EstadisticaCombustible
+  + compararDesvios(gasolineras : List<Gasolinera>, combustible : TipoCombustible, litros : Double, rendimientoKmL : Double) : List<ResultadoDesvio>
+  + generarRecomendacion(criterio : CriterioRecomendacion, gasolineras : List<Gasolinera>, evaluaciones : List<EvaluacionServicio>) : ResultadoRecomendacion
+  + clasificarSemaforoPrecio(precioEstacion : Double?, promedioCombustible : Double?) : SemaforoPrecio?
+  + clasificarSaturacion(vehiculosEnEspera : Int) : NivelSaturacion
 }
 
-Gasolinera "1" o-- "0..*" EvaluacionServicio : recibe
-Gasolinera "1" o-- "0..*" ReporteSaturacion : registra
-Gasolinera "1" o-- "0..*" HistorialCalculo : es evaluada en
-VehiculoUsuario "1" o-- "0..*" HistorialCalculo : genera
-HistorialCalculo ..> TipoCombustible
-Gasolinera ..> TipoCombustible
-Gasolinera ..> OrigenDato
-ResultadoDesvio "*" --> "1" Gasolinera : evalúa
-ResultadoDesvio ..> VehiculoUsuario : usa rendimiento
-RutaConduccion "1" *-- "1..*" PasoRutaNavegacion : contiene
-ReporteSaturacion ..> NivelSaturacion
+class OsrmRoutingService <<service>> {
+  + calcularRutaConduccion(latOrigen : Double, lonOrigen : Double, latDestino : Double, lonDestino : Double, nombreDestino : String) : RutaConduccion
+  + calcularDesviacionRutaMetros(latUsuario : Double, lonUsuario : Double, puntosPolilinea : List<Pair<Double, Double>>) : Double
+}
+
+CalculosEngine ..> Gasolinera : usa
+CalculosEngine ..> EvaluacionServicio : usa
 CalculosEngine ..> ResultadoDesvio : produce
 CalculosEngine ..> ResultadoRecomendacion : produce
 CalculosEngine ..> EstadisticaCombustible : produce
 CalculosEngine ..> MejorEvaluadaResultado : produce
-ResultadoRecomendacion ..> CriterioRecomendacion
-CalculosEngine ..> SemaforoPrecio
-CalculosEngine ..> NivelSaturacion
-CalculosEngine ..> Gasolinera
-ConfiguracionUbicacion "1" <.. "*" Gasolinera : distancia desde
+CalculosEngine ..> SemaforoPrecio : produce
+CalculosEngine ..> NivelSaturacion : produce
+ResultadoRecomendacion "1" --> "1" CriterioRecomendacion : criterio
+RutaConduccion "1" *-- "1..*" PasoRutaNavegacion : contiene
+OsrmRoutingService ..> RutaConduccion : produce
 @enduml
 ```
 
@@ -507,10 +531,10 @@ package "ZitGas (Aplicación Android)" {
   component "SensoresDispositivoHelper" as SENS
 }
 
-cloud "API CRE" as CRE
-cloud "OSRM" as OSRM
-cloud "Geocodificación" as GEO
-cloud "fueleconomy.gov" as FE
+node "API CRE" <<server>> as CRE
+node "OSRM" <<server>> as OSRM
+node "Geocodificación" <<server>> as GEO
+node "fueleconomy.gov" <<server>> as FE
 node "Servicios Android\n(Location, Speech, TTS, Sensores)" as ANDR
 
 UI --> NAV
@@ -563,7 +587,7 @@ package "Módulo de Mapeo y Directorio" {
   component "PantallaConfiguracion\n(Buscador y Minimapa)" as UI_CFG
   component "GasolineraRepository\n(Coordinador Offline-First)" as REPO
   component "UbicacionGpsHelper\n(LocationListener Continuo)" as GPS_H
-  component "CreApiService\n(Cliente Catálogo CRE)" as CRE_S
+  component "CreApiService\n(Cliente CRE; calcularDistanciaKm por Haversine)" as CRE_S
   component "OsrmRoutingService\n(Trazado y Re-routing)" as OSRM_S
   component "CiudadGeocodingService\n(Autocompletado Zonas)" as GEO_S
   component "GasolineraDao\n(Room SQLite)" as DAO_G
@@ -576,7 +600,12 @@ UI_CFG --> REPO : actualiza zona activa y rastreo
 REPO --> GPS_H : activa / detiene rastreo continuo
 REPO --> DAO_G : lee / inserta lotes
 REPO --> CRE_S : descarga catálogo nacional
-CRE_S ..> CRE_S : calcularDistanciaKm (Haversine)
+node "API CRE" <<server>> as CRE_EXT
+node "OSRM" <<server>> as OSRM_EXT
+node "Geocodificación" <<server>> as GEO_EXT
+CRE_S ..> CRE_EXT : HTTPS
+OSRM_S ..> OSRM_EXT : HTTPS
+GEO_S ..> GEO_EXT : HTTPS
 @enduml
 ```
 
@@ -594,7 +623,7 @@ participant "PantallaMapa" as UI
 participant "UbicacionGpsHelper" as GPS
 participant "GasolineraRepository" as REPO
 participant "OsrmRoutingService" as OSRM
-participant "VozAsistenteHelper" as TTS
+participant "VozAsistenteHelper" as VOZ
 
 USR -> UI : Selecciona estación cercana y pulsa Conducir
 activate UI
@@ -607,10 +636,10 @@ UI -> OSRM : calcularRutaConduccion(origen, destino)
 activate OSRM
 OSRM --> UI : RutaConduccion(polilinea, distanciaKm, pasos)
 deactivate OSRM
-UI -> TTS : hablar(instruccionInicial)
-activate TTS
-TTS --> USR : Reproduce audio de primera maniobra
-deactivate TTS
+UI -> VOZ : hablar(instruccionInicial)
+activate VOZ
+VOZ --> USR : Reproduce audio de primera maniobra
+deactivate VOZ
 
 loop Monitoreo GPS continuo (mínimo 4 s y desplazamiento >= 8 m)
   GPS --> REPO : nuevaUbicacion(latActual, lonActual)
@@ -620,17 +649,17 @@ loop Monitoreo GPS continuo (mínimo 4 s y desplazamiento >= 8 m)
   OSRM --> UI : desviacionMetros
   deactivate OSRM
   alt desviacionMetros > 100.0 m y >= 8 s desde el último recálculo
-    UI -> TTS : hablar("Te desviaste de la ruta, recalculando")
+    UI -> VOZ : hablar("Te desviaste de la ruta, recalculando")
     UI -> OSRM : calcularRutaConduccion(ubicacionActual, destino)
     activate OSRM
     OSRM --> UI : nuevaRutaConduccion
     deactivate OSRM
-    UI -> TTS : hablar(nuevaInstruccionInicial)
+    UI -> VOZ : hablar(nuevaInstruccionInicial)
   else distanciaAlSiguientePaso <= 45.0 m
     UI -> UI : incrementa pasoActualIdx
-    UI -> TTS : hablar(instruccionSiguientePaso)
+    UI -> VOZ : hablar(instruccionSiguientePaso)
   else distanciaAlDestino <= 35.0 m
-    UI -> TTS : hablar("Has llegado a tu destino")
+    UI -> VOZ : hablar("Has llegado a tu destino")
     UI -> UI : finaliza modoConduccionGuiada
   end
 end
@@ -724,16 +753,12 @@ UI_CALC --> ENG : ejecuta compararDesvios()
 skinparam monochrome true
 skinparam shadowing false
 skinparam defaultFontName "Times New Roman"
-title Diagrama de Secuencia - Registro Vehicular, Cálculo Real e Historial en Room
-
+title Diagrama de Secuencia 1 de 2 - Registro vehicular
 actor "Conductor" as USR
 participant "PantallaMiVehiculo" as UI_V
 participant "CatalogoVehiculosService" as SVC_V
 participant "GasolineraRepository" as REPO
 participant "VehiculoDao (Room)" as DAO_V
-participant "PantallaCalculadoraDesvios" as UI_C
-participant "CalculosEngine" as CALC
-participant "HistorialCalculoDao (Room)" as DAO_H
 
 USR -> UI_V : Ingresa marca, modelo y año y pulsa Investigar
 activate UI_V
@@ -751,6 +776,20 @@ deactivate DAO_V
 REPO --> UI_V : actualiza estado reactivo
 deactivate REPO
 deactivate UI_V
+@enduml
+```
+
+```plantuml
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+title Diagrama de Secuencia 2 de 2 - Cálculo real e historial en Room
+actor "Conductor" as USR
+participant "PantallaCalculadoraDesvios" as UI_C
+participant "GasolineraRepository" as REPO
+participant "CalculosEngine" as CALC
+participant "HistorialCalculoDao (Room)" as DAO_H
 
 USR -> UI_C : Consulta mejor opción y guarda cálculo
 activate UI_C
@@ -855,7 +894,8 @@ component "Navigation.kt\n(ZitGasApp)" as NAV_EXT
 UI_VOZ --> HELPER_VOZ : escucharConsulta()
 HELPER_VOZ --> STT_C : inicia captura de audio
 STT_C --> HELPER_VOZ : texto reconocido
-HELPER_VOZ --> HELPER_VOZ : procesarConsulta(texto)\n(normaliza e identifica intención)
+note "procesarConsulta(texto)\n(normaliza e identifica intención)" as NOTA_PROC
+HELPER_VOZ .. NOTA_PROC
 HELPER_VOZ --> REPO_EXT : obtiene cercanas y vehículo
 HELPER_VOZ --> CALC_EXT : calcula ahorro y desvíos
 HELPER_VOZ --> NAV_EXT : onNavegar(Pantalla.Mapa) si pide ruta
@@ -969,51 +1009,74 @@ El modelo de navegación se centraliza en un contenedor raíz con cajón lateral
 skinparam monochrome true
 skinparam shadowing false
 skinparam defaultFontName "Times New Roman"
-title Diagrama de Estados de Navegación - ZitGas
-
+title Diagrama de Estados 1 de 2 - Inicio y menú lateral
+left to right direction
 [*] --> Inicio : Arranque en MainActivity
-
 state "Inicio (Home Minimalista)" as Inicio
 state "Mapa y Conducción" as Mapa
 state "Mi Vehículo" as Vehiculo
 state "Catálogo de Gasolineras" as Catalogo
 state "Detalle de Estación" as Detalle
-state "Formulario Alta / Edición" as Formulario
 state "Precios y Rankings" as Rankings
 state "Calculadora y Desvíos" as Calculadora
+state "Recomendaciones" as Recomendaciones
 state "Servicio y Evaluaciones" as Evaluaciones
 state "Saturación y Espera" as Saturacion
-state "Recomendaciones" as Recomendaciones
 state "Configuración" as Configuracion
 
-Inicio --> Mapa : Conducir / Ver mapa /\nOrden de voz de ruta
+Inicio --> Mapa : Conducir / Ver mapa / Orden de voz de ruta
 Inicio --> Detalle : Tocar tarjeta de estación
-Inicio --> Configuracion : Tocar chip de ubicación /\nMenú lateral
-Inicio --> Vehiculo : Tocar chip de vehículo /\nMenú lateral
+Inicio --> Configuracion : Tocar chip de ubicación
+Inicio --> Vehiculo : Tocar chip de vehículo
+Inicio --> Catalogo : Menú lateral
+Inicio --> Rankings : Menú lateral
+Inicio --> Calculadora : Menú lateral
+Inicio --> Recomendaciones : Menú lateral
+Inicio --> Evaluaciones : Menú lateral
+Inicio --> Saturacion : Menú lateral
+Inicio --> [*] : Salir de la aplicación
 
-Catalogo --> Detalle : Seleccionar estación
-Catalogo --> Formulario : Botón flotante Agregar / Editar
-Catalogo --> Mapa : Botón Conducir en tarjeta
-
-Detalle --> Mapa : Ver en mapa / Conducir
-Detalle --> Formulario : Editar estación
-Detalle --> Evaluaciones : Ir a evaluaciones
-Detalle --> Saturacion : Ir a reportes de espera
-Detalle --> Catalogo : Volver al catálogo
-
-Formulario --> Detalle : Guardado exitoso
-Formulario --> Catalogo : Cancelar alta
-
-Rankings --> Detalle : Seleccionar estación
-Recomendaciones --> Detalle : Seleccionar estación sugerida
-
-Mapa --> Detalle : Ver detalle de estación
 Mapa --> Inicio : Menú lateral
 Vehiculo --> Inicio : Menú lateral
 Configuracion --> Inicio : Menú lateral
 Calculadora --> Inicio : Menú lateral
 Evaluaciones --> Inicio : Menú lateral
 Saturacion --> Inicio : Menú lateral
+Catalogo --> Inicio : Menú lateral
+Rankings --> Inicio : Menú lateral
+Recomendaciones --> Inicio : Menú lateral
+Detalle --> Inicio : Menú lateral
+@enduml
+```
+
+```plantuml
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam defaultFontName "Times New Roman"
+title Diagrama de Estados 2 de 2 - Flujo de estaciones
+state "Catálogo de Gasolineras" as Catalogo
+state "Detalle de Estación" as Detalle
+state "Formulario Alta / Edición" as Formulario
+state "Mapa y Conducción" as Mapa
+state "Servicio y Evaluaciones" as Evaluaciones
+state "Saturación y Espera" as Saturacion
+state "Precios y Rankings" as Rankings
+state "Recomendaciones" as Recomendaciones
+
+Catalogo --> Detalle : Seleccionar estación
+Catalogo --> Formulario : Botón flotante Agregar / Editar
+Catalogo --> Mapa : Botón Conducir en tarjeta
+Detalle --> Mapa : Ver en mapa / Conducir
+Detalle --> Formulario : Editar estación
+Detalle --> Evaluaciones : Ir a evaluaciones
+Detalle --> Saturacion : Ir a reportes de espera
+Detalle --> Catalogo : Volver al catálogo
+Formulario --> Detalle : Guardado exitoso
+Formulario --> Catalogo : Cancelar alta
+Rankings --> Detalle : Seleccionar estación
+Recomendaciones --> Detalle : Seleccionar estación sugerida
+Mapa --> Detalle : Ver detalle de estación
 @enduml
 ```
 
