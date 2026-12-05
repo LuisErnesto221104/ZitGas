@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.example.gazosmart"
+    namespace = "com.example.zitgas"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.example.gazosmart"
+        applicationId = "com.example.zitgas"
         minSdk = 24
         targetSdk = 34
         versionCode = 1
