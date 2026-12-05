@@ -32,9 +32,9 @@ El software ZitGas tiene como objetivo ayudar al conductor a decidir en qué gas
 
 ## 1.2 Alcance
 
-El sistema ZitGas incluye las siguientes capacidades: la descarga automática del catálogo de gasolineras desde una API externa y su almacenamiento local persistente; el monitoreo continuo de la ubicación del usuario; la búsqueda de zonas mediante una caja de texto con autocompletado o mediante un minimapa; un menú principal minimalista que muestra únicamente las gasolineras cercanas y sus precios; el trazado gráfico de rutas en un mapa interno con ordenamiento por proximidad; la redirección rápida hacia Google Maps; la guía de navegación por voz; el registro del vehículo del usuario para deducir su rendimiento en kilómetros por litro; el cálculo del costo total real de cargar en cada estación; y el control del sistema mediante consultas de voz con respuestas habladas.
+El sistema ZitGas incluye las siguientes capacidades: la descarga automática del catálogo de gasolineras desde una API externa y su almacenamiento local persistente, con alta y edición manual de estaciones; el monitoreo continuo de la ubicación del usuario; la búsqueda de zonas mediante una caja de texto con autocompletado o mediante un minimapa; un menú principal minimalista que muestra únicamente las gasolineras cercanas y sus precios; el trazado gráfico de rutas en un mapa interno con ordenamiento por proximidad; la redirección rápida hacia Google Maps; la guía de navegación por voz; el registro del vehículo del usuario para deducir su rendimiento en kilómetros por litro; el cálculo del costo total real de cargar en cada estación; y el control del sistema mediante consultas de voz con respuestas habladas.
 
-El sistema excluye lo siguiente: la eliminación de estaciones por parte del usuario, ya que el catálogo es de solo lectura desde la perspectiva del usuario final; el procesamiento de pagos o facturación; la verificación física de los litros despachados por las bombas; la integración con tráfico vehicular en tiempo real dentro del cálculo interno de desvío; y la sincronización de información entre varios usuarios mediante servicios en la nube. Asimismo, la aplicación no está diseñada para sistemas operativos distintos de Android.
+El sistema excluye lo siguiente: la eliminación de estaciones por parte del usuario, ya que el usuario puede registrar y editar estaciones manualmente, pero no eliminarlas; el procesamiento de pagos o facturación; la verificación física de los litros despachados por las bombas; la integración con tráfico vehicular en tiempo real dentro del cálculo interno de desvío; y la sincronización de información entre varios usuarios mediante servicios en la nube. Asimismo, la aplicación no está diseñada para sistemas operativos distintos de Android.
 
 ## 1.3 Personal Involucrado
 
@@ -59,9 +59,8 @@ A continuación se describen los integrantes del equipo y sus roles. Los nombres
 | SQLite | Motor de base de datos relacional embebido en Android. |
 | STT | Speech-to-Text; conversión de la voz del usuario en texto. |
 | TTS | Text-to-Speech; síntesis de voz a partir de texto. |
-| Retrofit | Biblioteca para consumir servicios web mediante interfaces tipadas. |
+| HttpURLConnection | Clase estándar de Java/Android empleada para realizar peticiones HTTP a servicios web. |
 | Jetpack Compose | Kit de herramientas declarativo de Android para construir interfaces de usuario. |
-| Clean Architecture | Estilo arquitectónico que separa el sistema en capas independientes (presentación, dominio y datos). |
 | OSRM | Open Source Routing Machine; motor de cálculo de rutas basado en datos de OpenStreetMap. |
 | Haversine | Fórmula que calcula la distancia sobre la superficie de una esfera a partir de coordenadas. |
 | km/L | Kilómetros recorridos por cada litro de combustible; medida del rendimiento del vehículo. |
@@ -96,7 +95,7 @@ En el centro del diagrama de contexto se encuentra el sistema ZitGas. A su izqui
 
 El producto se organiza en los siguientes módulos funcionales:
 
-1. Módulo de catálogo y persistencia: descarga del catálogo desde la API y almacenamiento local en Room, sin posibilidad de eliminación por el usuario.
+1. Módulo de catálogo y persistencia: descarga del catálogo desde la API y almacenamiento local en Room, con alta y edición manual de estaciones y sin posibilidad de eliminación por el usuario.
 2. Módulo de ubicación y zonas: monitoreo continuo de ubicación, búsqueda de zonas con autocompletado y selección mediante minimapa.
 3. Módulo de inicio: pantalla minimalista con las gasolineras cercanas y sus precios.
 4. Módulo de rutas y navegación: trazado gráfico en el mapa interno, ordenamiento por proximidad, guía de voz, recálculo automático y redirección a Google Maps.
@@ -112,7 +111,7 @@ El usuario objetivo es el conductor particular o de trabajo de un vehículo de c
 
 ### 2.4.1 Restricciones de Software
 
-El sistema debe desarrollarse con Android Studio, en lenguaje Kotlin y con Jetpack Compose para la interfaz, siguiendo los principios de Clean Architecture. La persistencia local debe implementarse con Room sobre SQLite. El consumo de servicios web debe realizarse mediante Retrofit o una capa de red equivalente. Para la ubicación y los mapas se emplean los servicios de ubicación de Android y el SDK de mapas correspondiente. Para la voz se utilizan los componentes de reconocimiento y síntesis de voz del sistema operativo. El sistema debe ejecutarse en Android 8.0 (nivel de API 26) o superior.
+El sistema debe desarrollarse con Android Studio, en lenguaje Kotlin y con Jetpack Compose para la interfaz, organizando el código en paquetes por responsabilidad. La persistencia local debe implementarse con Room sobre SQLite. El consumo de servicios web debe realizarse mediante `HttpURLConnection`. Para la ubicación se emplean los servicios de ubicación de Android (`LocationManager`) y para los mapas la biblioteca OSMDroid. Para la voz se utilizan los componentes de reconocimiento y síntesis de voz del sistema operativo. El sistema debe ejecutarse en Android 7.0 (nivel de API 24) o superior.
 
 ### 2.4.2 Restricciones de Hardware Mínimo
 
@@ -422,7 +421,7 @@ El dispositivo debe contar con al menos 2 GB de memoria RAM, 200 MB de almacenam
 |---|---|
 | Número | RNF-07 |
 | Nombre | Mantenibilidad |
-| Descripción | El código debe organizarse bajo Clean Architecture, separando presentación, dominio y datos, y contar con pruebas unitarias de las reglas de cálculo. |
+| Descripción | El código debe organizarse en paquetes por responsabilidad (pantallas, datos locales, servicios externos, ubicación, voz y sensores), con las reglas de cálculo aisladas en un motor independiente, y contar con pruebas unitarias de las reglas de cálculo. |
 | Tipo | Mantenibilidad |
 | Fuente | Tecnologías del proyecto |
 | Prioridad | Media |
@@ -432,7 +431,7 @@ El dispositivo debe contar con al menos 2 GB de memoria RAM, 200 MB de almacenam
 |---|---|
 | Número | RNF-08 |
 | Nombre | Compatibilidad |
-| Descripción | El sistema debe funcionar en dispositivos con Android 8.0 (API 26) o superior y adaptarse a modo claro y oscuro. |
+| Descripción | El sistema debe funcionar en dispositivos con Android 7.0 (API 24) o superior y adaptarse a modo claro y oscuro. |
 | Tipo | Portabilidad |
 | Fuente | Restricciones de software |
 | Prioridad | Media |

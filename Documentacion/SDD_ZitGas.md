@@ -55,16 +55,15 @@ Entre las limitaciones se encuentran las siguientes. El sistema depende de la di
 | Room | Biblioteca de persistencia de Android Jetpack sobre SQLite. |
 | SQLite | Motor de base de datos relacional embebido. |
 | DAO | Data Access Object; objeto de acceso a datos. |
-| MVVM | Model-View-ViewModel; patrón de separación de la presentación. |
-| MVP | Model-View-Presenter; patrón de separación de la presentación. |
-| Clean Architecture | Arquitectura por capas con dependencias dirigidas hacia el dominio. |
+| Clean Architecture | Arquitectura por capas con dependencias dirigidas hacia el dominio; contemplada en el diseño original y no implementada. |
+| HttpURLConnection | Clase estándar de Java/Android empleada para realizar las peticiones HTTP a los servicios externos. |
 | PK / FK | Llave primaria / llave foránea. |
 | ER | Modelo Entidad-Relación. |
 | Offline-First | Enfoque que prioriza los datos locales y usa la red solo para actualizarlos. |
 
 ## 1.5 Referencias
 
-Las fuentes técnicas que sustentan el diseño son la documentación oficial para desarrolladores de Android sobre Jetpack Compose, Material Design 3, Room, servicios de ubicación, reconocimiento y síntesis de voz; la documentación de Retrofit; la documentación del proyecto OSRM; los datos abiertos de precios y ubicaciones de estaciones de servicio de la Comisión Reguladora de Energía; y la especificación del lenguaje de modelado UML.
+Las fuentes técnicas que sustentan el diseño son la documentación oficial para desarrolladores de Android sobre Jetpack Compose, Material Design 3, Room, servicios de ubicación, reconocimiento y síntesis de voz; la documentación de `HttpURLConnection` y de OSMDroid; la documentación del proyecto OSRM; los datos abiertos de precios y ubicaciones de estaciones de servicio de la Comisión Reguladora de Energía; y la especificación del lenguaje de modelado UML.
 
 ---
 
@@ -78,7 +77,7 @@ En esa situación no existía una arquitectura de software unificada: los datos 
 
 ## 2.2 Arquitectura Propuesta
 
-La arquitectura propuesta integra en una sola aplicación nativa la obtención del catálogo, la persistencia local, la geolocalización, el cálculo financiero, la navegación y el control por voz. Se adopta Clean Architecture con un patrón de presentación MVVM, de modo que la capa de dominio no dependa de ningún marco de trabajo.
+La arquitectura propuesta integra en una sola aplicación nativa la obtención del catálogo, la persistencia local, la geolocalización, el cálculo financiero, la navegación y el control por voz. El diseño original contemplaba Clean Architecture con un patrón de presentación MVVM, capas de dominio y datos separadas por interfaces y el uso de Retrofit para el consumo de servicios web; estos elementos no se implementaron. La versión actual organiza el código en paquetes por responsabilidad: las pantallas de Jetpack Compose consultan un repositorio único (`GasolineraRepository`) que mantiene el estado observable mediante `mutableStateOf`, coordina Room y los servicios externos, y las llamadas de red se realizan con `HttpURLConnection`.
 
 ### 2.2.1 Arquitectura Física
 
@@ -91,11 +90,11 @@ skinparam shadowing false
 skinparam defaultFontName "Times New Roman"
 title Diagrama de Despliegue - ZitGas
 
-node "Dispositivo Android (API 26 o superior)" as DEV {
+node "Dispositivo Android (API 24 o superior)" as DEV {
   artifact "ZitGas.apk" as APK
   database "zitgas_room.db\n(SQLite / Room)" as DB
   node "Sensores y periféricos" as SEN {
-    component "Receptor GPS /\nFused Location" as GPS
+    component "Receptor GPS /\nLocationManager\n(fused, GPS y red)" as GPS
     component "Sensor de luz" as LUZ
     component "Acelerómetro y\nmagnetómetro" as MAG
     component "Micrófono" as MIC
@@ -131,63 +130,63 @@ APK --> TILES : HTTPS GET\n(mapa base)
 
 ### 2.2.2 Arquitectura Lógica
 
-La arquitectura lógica organiza el código en tres capas. La capa de presentación contiene las pantallas, los componentes de Jetpack Compose y los modelos de estado. La capa de dominio contiene las entidades, las reglas de cálculo y los casos de uso, además de las interfaces de los repositorios. La capa de datos implementa dichas interfaces mediante Room, el cliente de red, el proveedor de ubicación y el motor de voz. Las dependencias apuntan siempre hacia el dominio.
+La arquitectura lógica organiza el código en los siguientes paquetes de `com.example.zitgas`. El paquete `screens` y los archivos `Navigation.kt` y `Components.kt` forman la presentación con Jetpack Compose; `ui.theme` define el tema visual. `Models.kt` contiene las entidades de dominio y `CalculosEngine.kt` las reglas de cálculo, sin dependencia de Android. `GasolineraRepository.kt` es el repositorio único que conserva el estado y coordina el acceso a datos. El paquete `data` agrupa `data.room` (entidades, DAO, base de datos y mapeadores), `data.api` (CRE, OSRM y geocodificación), `data.location`, `data.voice`, `data.sensors` y `data.vehicles`. No existen las capas `ui.viewmodel`, `domain.usecase` ni `domain.repository` del diseño original.
 
 ```plantuml
 @startuml
 skinparam monochrome true
 skinparam shadowing false
 skinparam defaultFontName "Times New Roman"
-title Diagrama de Paquetes - Clean Architecture
+title Diagrama de Paquetes - Estructura real
 
-package "Presentation (UI)" as P {
-  package "ui.screens" as P1
-  package "ui.components" as P2
+package "Presentación" as P {
+  package "screens" as P1
+  package "Components.kt" as P2
   package "ui.theme" as P3
-  package "ui.viewmodel" as P4
-  package "ui.navigation" as P5
+  package "Navigation.kt" as P5
 }
 
-package "Domain" as D {
-  package "domain.model" as D1
-  package "domain.usecase" as D2
-  package "domain.repository\n(interfaces)" as D3
-  package "domain.calculation" as D4
+package "Lógica de negocio" as D {
+  package "Models.kt" as D1
+  package "CalculosEngine.kt" as D4
 }
 
-package "Data" as DA {
-  package "data.local\n(Room: Entity, DAO, Database)" as DA1
-  package "data.remote\n(Retrofit: CRE, OSRM, Geocoding)" as DA2
-  package "data.location\n(Location Services)" as DA3
+package "Estado y repositorio" as R {
+  package "GasolineraRepository.kt" as R1
+}
+
+package "data" as DA {
+  package "data.room\n(Entity, DAO, Database, Mappers)" as DA1
+  package "data.api\n(CRE, OSRM, Geocodificación)" as DA2
+  package "data.location" as DA3
   package "data.voice\n(STT / TTS)" as DA4
-  package "data.repository\n(implementaciones)" as DA5
-  package "data.mapper" as DA6
+  package "data.sensors" as DA5
+  package "data.vehicles" as DA6
 }
 
 P1 ..> P2
 P1 ..> P3
-P1 ..> P4
 P1 ..> P5
-P4 ..> D2
-D2 ..> D3
-D2 ..> D1
-D2 ..> D4
+P1 ..> R1
+P1 ..> D4
+P1 ..> DA2
+P1 ..> DA6
+P1 ..> DA5
+P1 ..> DA4
+DA4 ..> R1
+DA4 ..> D4
 D4 ..> D1
-D3 ..> D1
-
-DA5 ..|> D3 : implementa
-DA5 ..> DA1
-DA5 ..> DA2
-DA5 ..> DA3
-DA5 ..> DA4
-DA5 ..> DA6
-DA6 ..> D1
+R1 ..> D1
+R1 ..> DA1
+R1 ..> DA2
+R1 ..> DA3
+DA1 ..> D1
 @enduml
 ```
 
 ### 2.2.3 Modelo de Datos
 
-El modelo de datos relacional local se almacena en una base SQLite administrada por Room. La tabla central es la de estaciones, de la cual dependen las evaluaciones de servicio, los reportes de saturación y el historial de cálculos. La tabla de vehículos registra el perfil del usuario y se relaciona con el historial de cálculos.
+El modelo de datos relacional local se almacena en una base SQLite administrada por Room. La tabla central es la de gasolineras (`gasolineras`), de la cual dependen las evaluaciones de servicio, los reportes de saturación y el historial de cálculos. La tabla de vehículos registra el perfil del usuario y se relaciona con el historial de cálculos.
 
 **Diagrama Entidad-Relación**
 
@@ -200,7 +199,7 @@ title Diagrama Entidad-Relación - zitgas_room.db
 hide circle
 skinparam linetype ortho
 
-entity "estaciones" as estaciones {
+entity "gasolineras" as estaciones {
   * id : INTEGER <<PK>>
   --
   * nombre : TEXT
@@ -217,6 +216,7 @@ entity "estaciones" as estaciones {
   latitud : REAL
   longitud : REAL
   * es_dato_api : INTEGER
+  * es_dato_semilla : INTEGER
 }
 
 entity "evaluaciones_servicio" as evaluaciones {
@@ -228,6 +228,7 @@ entity "evaluaciones_servicio" as evaluaciones {
   * rapidez : INTEGER
   * comentario : TEXT
   * fecha : TEXT
+  * es_dato_semilla : INTEGER
 }
 
 entity "reportes_saturacion" as reportes {
@@ -237,6 +238,7 @@ entity "reportes_saturacion" as reportes {
   * vehiculos_en_espera : INTEGER
   * espera_minutos : INTEGER
   * fecha_hora : TEXT
+  * es_dato_semilla : INTEGER
 }
 
 entity "vehiculos" as vehiculos {
@@ -301,6 +303,7 @@ enum SemaforoPrecio {
 }
 
 enum OrigenDato {
+  DATO_FICTICIO
   DATO_API_CRE
   OBSERVACION_USUARIO
   RESULTADO_CALCULADO
@@ -321,6 +324,9 @@ class Gasolinera {
   - creId : String
   - latitud : Double
   - longitud : Double
+  - esDatoApi : Boolean
+  - esDatoSemilla : Boolean
+  + origenDato : OrigenDato
   + precioPorCombustible(tipo : TipoCombustible) : Double
   + tieneAlMenosUnCombustibleValido() : Boolean
 }
@@ -333,6 +339,7 @@ class EvaluacionServicio {
   - rapidez : Int
   - comentario : String
   - fecha : String
+  - esDatoSemilla : Boolean
 }
 
 class ReporteSaturacion {
@@ -341,6 +348,7 @@ class ReporteSaturacion {
   - vehiculosEnEspera : Int
   - esperaMinutos : Int
   - fechaHora : String
+  - esDatoSemilla : Boolean
 }
 
 class VehiculoUsuario {
@@ -377,12 +385,42 @@ class ConfiguracionUbicacion {
 class ResultadoDesvio {
   - precioLitro : Double
   - litrosSolicitados : Double
+  - rendimientoKmL : Double
   - costoCarga : Double
   - distanciaExtraTotalKm : Double
   - litrosConsumidosDesvio : Double
   - costoExtraDesvio : Double
   - costoTotalEstimado : Double
   - posicionRanking : Int
+  - tieneEmpate : Boolean
+}
+
+enum CriterioRecomendacion {
+  MENOR_PRECIO
+  MENOR_COSTO_ESTIMADO
+  MEJOR_ATENCION
+  MENOR_ESPERA
+}
+
+class ResultadoRecomendacion {
+  - criterio : CriterioRecomendacion
+  - hayDatosSuficientes : Boolean
+  - estacionesSugeridas : List
+  - valorDestacado : String
+  - explicacionDetallada : String
+}
+
+class EstadisticaCombustible {
+  - combustible : TipoCombustible
+  - cantidadEstacionesValidas : Int
+  - precioMinimo : Double
+  - precioMaximo : Double
+  - precioPromedio : Double
+}
+
+class MejorEvaluadaResultado {
+  - promedioMaximo : Double
+  - estacionesEmpatadas : List
 }
 
 class RutaConduccion {
@@ -402,8 +440,14 @@ class CalculosEngine <<utility>> {
   + calcularCostoCarga(litros : Double, precio : Double) : Double
   + calcularDistanciaExtraTotal(desvioIda : Double) : Double
   + calcularLitrosConsumidosDesvio(dist : Double, kmL : Double) : Double
+  + calcularCostoExtraDesvio(litros : Double, precio : Double) : Double
   + calcularCostoTotalEstimado(carga : Double, extra : Double) : Double
+  + calcularCalificacionIndividual(atencion : Int, limpieza : Int, rapidez : Int) : Double
+  + calcularPromedioServicioEstacion(evaluaciones : List) : Double
+  + obtenerEstacionesMejorEvaluadas(...) : MejorEvaluadaResultado
+  + calcularEstadisticasCombustible(...) : EstadisticaCombustible
   + compararDesvios(lista : List, tipo : TipoCombustible, litros : Double, kmL : Double) : List
+  + generarRecomendacion(...) : ResultadoRecomendacion
   + clasificarSemaforoPrecio(precio : Double, promedio : Double) : SemaforoPrecio
   + clasificarSaturacion(vehiculos : Int) : NivelSaturacion
 }
@@ -420,6 +464,10 @@ ResultadoDesvio ..> VehiculoUsuario : usa rendimiento
 RutaConduccion "1" *-- "1..*" PasoRutaNavegacion : contiene
 ReporteSaturacion ..> NivelSaturacion
 CalculosEngine ..> ResultadoDesvio : produce
+CalculosEngine ..> ResultadoRecomendacion : produce
+CalculosEngine ..> EstadisticaCombustible : produce
+CalculosEngine ..> MejorEvaluadaResultado : produce
+ResultadoRecomendacion ..> CriterioRecomendacion
 CalculosEngine ..> SemaforoPrecio
 CalculosEngine ..> NivelSaturacion
 CalculosEngine ..> Gasolinera
@@ -431,7 +479,7 @@ ConfiguracionUbicacion "1" <.. "*" Gasolinera : distancia desde
 
 Las reglas de integridad del modelo son las siguientes. Cada tabla posee una llave primaria entera autogenerada. Las tablas de evaluaciones y de reportes de saturación poseen una llave foránea hacia la tabla de estaciones, con la acción de eliminación en cascada, de modo que si una estación fuese retirada del almacenamiento se eliminarían automáticamente sus registros dependientes y no quedarían referencias huérfanas. El historial de cálculos posee dos llaves foráneas, una hacia la estación y otra hacia el vehículo, ambas con eliminación en cascada.
 
-Las reglas de negocio son las siguientes. Desde la interfaz de usuario no existe ninguna operación de eliminación de estaciones; el catálogo es de solo lectura para el usuario, y solo se actualiza mediante la sincronización con la API. Al sincronizar, las estaciones se identifican por el identificador oficial de la CRE, de modo que la actualización de precios conserva las evaluaciones y los reportes ya registrados. Los precios deben ser mayores que cero para participar en comparaciones. Las calificaciones de servicio deben estar en el rango de uno a cinco. El rendimiento del vehículo debe ser mayor que cero.
+Las reglas de negocio son las siguientes. Desde la interfaz de usuario no existe ninguna operación de eliminación de estaciones, aunque sí es posible registrar y editar estaciones manualmente; los DAO conservan operaciones de borrado que la interfaz y el repositorio no exponen, salvo la eliminación de registros semilla durante la sincronización con la API, que además actualiza los precios del catálogo. Al sincronizar, las estaciones se identifican por el identificador numérico de la CRE (`place_id_cre`), de modo que la actualización de precios conserva las evaluaciones y los reportes ya registrados. Los precios deben ser mayores que cero para participar en comparaciones. Las calificaciones de servicio deben estar en el rango de uno a cinco. El rendimiento del vehículo debe ser mayor que cero.
 
 ### 2.2.4 Diagrama de Componentes
 
@@ -445,48 +493,44 @@ skinparam defaultFontName "Times New Roman"
 title Diagrama de Componentes General - ZitGas
 
 package "ZitGas (Aplicación Android)" {
-  component "Interfaz de Usuario\n(Jetpack Compose)" as UI
-  component "Navegación" as NAV
-  component "Gestor de Estado\n(ViewModel)" as VM
-  component "Casos de Uso" as UC
-  component "Motor de Cálculos\n(Costo real)" as CALC
-  component "Repositorio de\nGasolineras" as REPO
+  component "Interfaz de Usuario\n(screens, Components)" as UI
+  component "Navegación\n(Navigation.kt)" as NAV
+  component "Motor de Cálculos\n(CalculosEngine)" as CALC
+  component "GasolineraRepository\n(estado y coordinación)" as REPO
   component "Persistencia Local\n(Room / SQLite)" as ROOM
-  component "Cliente REST\n(Retrofit)" as REST
-  component "Proveedor de Ubicación" as LOC
-  component "Asistente de Voz\n(STT / TTS)" as VOICE
-  component "Servicio de Rutas" as ROUTE
-  component "Servicio de Sensores" as SENS
+  component "CreApiService" as CRES
+  component "OsrmRoutingService" as ROUTE
+  component "CiudadGeocodingService" as GEOS
+  component "CatalogoVehiculosService" as VEHS
+  component "UbicacionGpsHelper" as LOC
+  component "VozAsistenteHelper\n(STT / TTS)" as VOICE
+  component "SensoresDispositivoHelper" as SENS
 }
-
-interface "IRepositorioGasolineras" as IREPO
-interface "IUbicacion" as IUBI
-interface "IVoz" as IVOZ
-
-UI --> NAV
-UI --> VM
-VM --> UC
-UC --> CALC
-UC --> IREPO
-REPO -up- IREPO
-REPO --> ROOM
-REPO --> REST
-UC --> IUBI
-LOC -up- IUBI
-UC --> IVOZ
-VOICE -up- IVOZ
-UC --> ROUTE
-ROUTE --> REST
-UI --> SENS
 
 cloud "API CRE" as CRE
 cloud "OSRM" as OSRM
 cloud "Geocodificación" as GEO
-node "Servicios Android\n(Location, Speech, TTS)" as ANDR
+cloud "fueleconomy.gov" as FE
+node "Servicios Android\n(Location, Speech, TTS, Sensores)" as ANDR
 
-REST ..> CRE : HTTPS
-REST ..> OSRM : HTTPS
-REST ..> GEO : HTTPS
+UI --> NAV
+UI --> REPO
+UI --> CALC
+UI --> ROUTE
+UI --> GEOS
+UI --> VEHS
+UI --> SENS
+UI --> VOICE
+VOICE --> REPO
+VOICE --> CALC
+REPO --> ROOM
+REPO --> CRES
+REPO --> LOC
+
+CRES ..> CRE : HTTPS
+ROUTE ..> OSRM : HTTPS
+GEOS ..> GEO : HTTPS
+VEHS ..> FE : HTTPS
 LOC ..> ANDR
 VOICE ..> ANDR
 SENS ..> ANDR
@@ -503,7 +547,7 @@ El sistema se descompone en módulos funcionales cohesivos con bajo acoplamiento
 
 ### 3.1.1 Módulo de Mapeo, Directorio y Navegación Geolocalizada
 
-Este módulo tiene la responsabilidad de sincronizar el catálogo nacional de estaciones desde la interfaz externa de la Comisión Reguladora de Energía, almacenarlo de manera persistente en SQLite mediante Room, mantener el rastreo continuo de la posición geográfica del conductor, ordenar el directorio de gasolineras por proximidad real, trazar la polilínea vial mediante el servicio OSRM, detectar desviaciones superiores a cien metros para ejecutar el recálculo automático de ruta y ofrecer tanto guía interna paso a paso como redirección inmediata hacia Google Maps.
+Este módulo tiene la responsabilidad de sincronizar el catálogo nacional de estaciones desde la interfaz externa de la Comisión Reguladora de Energía, almacenarlo de manera persistente en SQLite mediante Room, mantener el rastreo continuo de la posición geográfica del conductor, ordenar el directorio de gasolineras por proximidad real, trazar la polilínea vial mediante el servicio OSRM, detectar desviaciones superiores a cien metros para ejecutar el recálculo automático de ruta y ofrecer tanto guía interna paso a paso como redirección inmediata hacia Google Maps. La descarga completa del catálogo se dispara al iniciar la aplicación únicamente cuando la base local contiene menos de 200 estaciones de origen API.
 
 **Diagrama de Componentes del Módulo de Mapeo y Directorio**
 
@@ -525,22 +569,14 @@ package "Módulo de Mapeo y Directorio" {
   component "GasolineraDao\n(Room SQLite)" as DAO_G
 }
 
-interface "ILocationUpdates" as ILOC
-interface "IRouteProvider" as IROUTE
-interface "ICatalogStorage" as ICAT
-
-GPS_H -up- ILOC
-OSRM_S -up- IROUTE
-DAO_G -up- ICAT
-
-UI_MAP --> REPO : consulta cercanas
-UI_MAP --> IROUTE : solicita polilínea y pasos
-UI_MAP --> ILOC : observa posición continua
+UI_MAP --> REPO : consulta cercanas y observa posición (configuracionUbicacion)
+UI_MAP --> OSRM_S : solicita polilínea y pasos
 UI_CFG --> GEO_S : busca ciudades
-UI_CFG --> REPO : actualiza zona activa
-REPO --> ICAT : lee / inserta lotes
+UI_CFG --> REPO : actualiza zona activa y rastreo
+REPO --> GPS_H : activa / detiene rastreo continuo
+REPO --> DAO_G : lee / inserta lotes
 REPO --> CRE_S : descarga catálogo nacional
-REPO --> ILOC : recalcula distancias Haversine
+CRE_S ..> CRE_S : calcularDistanciaKm (Haversine)
 @enduml
 ```
 
@@ -562,7 +598,8 @@ participant "VozAsistenteHelper" as TTS
 
 USR -> UI : Selecciona estación cercana y pulsa Conducir
 activate UI
-UI -> GPS : iniciarRastreoContinuo()
+UI -> REPO : activarRastreoGpsContinuo()
+REPO -> GPS : iniciarRastreoContinuo()
 activate GPS
 GPS --> REPO : onUbicacionCambiada(lat, lon)
 REPO --> UI : actualiza configuracionUbicacion
@@ -575,14 +612,14 @@ activate TTS
 TTS --> USR : Reproduce audio de primera maniobra
 deactivate TTS
 
-loop Monitoreo GPS continuo cada desplazamiento >= 8 m
+loop Monitoreo GPS continuo (mínimo 4 s y desplazamiento >= 8 m)
   GPS --> REPO : nuevaUbicacion(latActual, lonActual)
   REPO --> UI : notifica nueva coordenada
   UI -> OSRM : calcularDesviacionRutaMetros(latActual, lonActual, polilinea)
   activate OSRM
   OSRM --> UI : desviacionMetros
   deactivate OSRM
-  alt desviacionMetros > 100.0 m
+  alt desviacionMetros > 100.0 m y >= 8 s desde el último recálculo
     UI -> TTS : hablar("Te desviaste de la ruta, recalculando")
     UI -> OSRM : calcularRutaConduccion(ubicacionActual, destino)
     activate OSRM
@@ -634,7 +671,7 @@ else (Conducción interna)
   :Anunciar primera indicación mediante TTS;
   repeat
     :Recibir nueva coordenada GPS;
-    if (¿Distancia a polilínea > 100 m?) then (Sí)
+    if (¿Distancia a polilínea > 100 m y >= 8 s desde el último recálculo?) then (Sí)
       :Avisar desvío y recalcular ruta en OSRM;
     else (No)
       if (¿Distancia a siguiente giro <= 45 m?) then (Sí)
@@ -671,18 +708,12 @@ package "Módulo Financiero y Vehicular" {
   component "HistorialCalculoDao\n(Room SQLite v2)" as DAO_HIST
 }
 
-interface "IConsumoVehicular" as ICON
-interface "ICalculoFinanciero" as IFIN
-
-CAT_V -up- ICON
-ENG -up- IFIN
-
-UI_VEH --> ICON : investiga rendimiento km/L
+UI_VEH --> CAT_V : investiga rendimiento km/L
 UI_VEH --> REPO_V : guarda VehiculoUsuario y lee historial
 REPO_V --> DAO_VEH : persiste / actualiza perfil vehicular
 REPO_V --> DAO_HIST : inserta / consulta historial_calculos
 UI_CALC --> REPO_V : lee vehículo, cercanas y registra cálculo
-UI_CALC --> IFIN : ejecuta compararDesvios()
+UI_CALC --> ENG : ejecuta compararDesvios()
 @enduml
 ```
 
@@ -813,23 +844,22 @@ title Diagrama de Componentes - Módulo de Asistente de Voz (STT / TTS)
 package "Módulo de Control por Voz" {
   component "Barra Superior / Tarjeta Voz\n(Compose UI)" as UI_VOZ
   component "VozAsistenteHelper\n(Coordinador STT/TTS)" as HELPER_VOZ
-  component "Analizador de Intenciones\n(Normalización Español)" as NLU
-  component "SpeechRecognizer\n(Android STT)" as STT_C
+    component "SpeechRecognizer\n(Android STT)" as STT_C
   component "TextToSpeech\n(Android TTS es-MX)" as TTS_C
 }
 
 component "GasolineraRepository" as REPO_EXT
 component "CalculosEngine" as CALC_EXT
-component "Navegación de Pantallas" as NAV_EXT
+component "Navigation.kt\n(ZitGasApp)" as NAV_EXT
 
 UI_VOZ --> HELPER_VOZ : escucharConsulta()
 HELPER_VOZ --> STT_C : inicia captura de audio
 STT_C --> HELPER_VOZ : texto reconocido
-HELPER_VOZ --> NLU : procesarConsulta(texto)
-NLU --> REPO_EXT : obtiene cercanas y vehículo
-NLU --> CALC_EXT : calcula ahorro y desvíos
-NLU --> NAV_EXT : redirige a Mapa si pide ruta
-NLU --> TTS_C : hablar(justificacionFinanciera)
+HELPER_VOZ --> HELPER_VOZ : procesarConsulta(texto)\n(normaliza e identifica intención)
+HELPER_VOZ --> REPO_EXT : obtiene cercanas y vehículo
+HELPER_VOZ --> CALC_EXT : calcula ahorro y desvíos
+HELPER_VOZ --> NAV_EXT : onNavegar(Pantalla.Mapa) si pide ruta
+HELPER_VOZ --> TTS_C : hablar(justificacionFinanciera)
 @enduml
 ```
 
@@ -932,7 +962,7 @@ stop
 
 ## 3.2 Modelo de Navegación del Sistema
 
-El modelo de navegación se centraliza en un contenedor raíz con cajón lateral deslizable y barra superior persistente. La pantalla inicial presenta únicamente la información operativa inmediata para el conductor, mientras que el acceso al resto de módulos y al panel de configuración se gestiona mediante transiciones de estado controladas por una clase sellada de rutas.
+El modelo de navegación se centraliza en un contenedor raíz con cajón lateral deslizable y barra superior persistente. La pantalla inicial presenta únicamente la información operativa inmediata para el conductor, mientras que el acceso al resto de módulos y al panel de configuración se gestiona mediante transiciones de estado controladas por una clase sellada de rutas (`Pantalla`). El menú lateral permite acceder directamente a cualquier pantalla, por lo que el diagrama muestra únicamente la navegación contextual y el regreso a Inicio.
 
 ```plantuml
 @startuml
@@ -977,6 +1007,7 @@ Formulario --> Catalogo : Cancelar alta
 Rankings --> Detalle : Seleccionar estación
 Recomendaciones --> Detalle : Seleccionar estación sugerida
 
+Mapa --> Detalle : Ver detalle de estación
 Mapa --> Inicio : Menú lateral
 Vehiculo --> Inicio : Menú lateral
 Configuracion --> Inicio : Menú lateral
@@ -992,7 +1023,7 @@ Las interfaces de usuario se construyen de forma declarativa empleando Jetpack C
 
 ### 3.3.1 Pantalla de Inicio Minimalista (Home)
 
-La pantalla de inicio se estructura mediante una lista vertical desplazable (`LazyColumn`) contenida dentro de un andamiaje (`Scaffold`) con barra superior (`TopAppBar`) y menú lateral (`ModalNavigationDrawer`). En la franja superior presenta dos fichas interactivas (`AssistChip`) que muestran la ubicación activa y el vehículo registrado con su rendimiento. Debajo se ubica una tarjeta destacada (`Card`) para el asistente de voz con un botón de acción primaria (`Button`) para activar el micrófono y fichas de consulta rápida (`SuggestionChip`). A continuación se dispone un selector horizontal de tipo de combustible (`FilterChip`), seguido de una tarjeta principal resaltada que expone la mejor opción financiera calculada para el vehículo del usuario con botones para escuchar la explicación o iniciar conducción. Finalmente se listan las tarjetas de las estaciones más cercanas ordenadas por distancia ascendente, cada una con insignia de semáforo (`Surface`) y botones de conducción interna y redirección a Google Maps.
+La pantalla de inicio se estructura mediante una lista vertical desplazable (`LazyColumn`) contenida dentro de un andamiaje (`Scaffold`) con barra superior (`TopAppBar`) y menú lateral (`ModalNavigationDrawer`). En la franja superior presenta dos fichas interactivas (`AssistChip`) que muestran la ubicación activa y el vehículo registrado con su rendimiento. Debajo se ubica una tarjeta destacada (`Card`) para el asistente de voz con un botón de acción primaria (`Button`) para activar el micrófono y fichas de consulta rápida (`SuggestionChip`) y un campo de texto (`OutlinedTextField`) para escribir la consulta cuando no se usa el micrófono. A continuación se dispone un selector horizontal de tipo de combustible (`FilterChip`), seguido de una tarjeta principal resaltada que expone la mejor opción financiera calculada para el vehículo del usuario con botones para escuchar la explicación o iniciar conducción. Finalmente se listan las tarjetas de las estaciones más cercanas ordenadas por distancia ascendente, cada una con insignia de semáforo (`Surface`) y botones de conducción interna y redirección a Google Maps.
 
 `[Placeholder de Prototipo Visual: Figura 3.1 - Wireframe de Pantalla de Inicio Minimalista en Jetpack Compose]`
 
@@ -1004,26 +1035,25 @@ Esta interfaz divide el espacio vertical en tres zonas funcionales dentro de una
 
 ### 3.3.3 Pantalla de Configuración y Selección de Zona
 
-Esta pantalla agrupa en tarjetas temáticas (`Card`) dispuestas sobre un contenedor desplazable (`Column` con `verticalScroll`) todos los ajustes técnicos retirados del inicio. La primera tarjeta controla la ubicación: incluye un interruptor (`Switch`) para el monitoreo continuo de GPS, un campo de texto con contorno (`OutlinedTextField`) para buscar ciudades con lista desplegable de coincidencias autocompletadas, un botón secundario (`OutlinedButton`) que despliega un minimapa interactivo para elegir coordenadas con un toque y un control deslizante (`Slider`) para definir el radio de búsqueda en kilómetros. La segunda tarjeta agrupa los interruptores de respuestas por voz, modo oscuro manual y modo oscuro automático gobernado por el sensor de luz ambiental. La tercera tarjeta muestra el estado del catálogo nacional almacenado en Room y el botón de actualización completa desde la API de la CRE.
+Esta pantalla agrupa en tarjetas temáticas (`Card`) dispuestas sobre un contenedor desplazable (`Column` con `verticalScroll`) todos los ajustes técnicos retirados del inicio. La primera tarjeta controla la ubicación: incluye un interruptor (`Switch`) para el monitoreo continuo de GPS, un campo de texto con contorno (`OutlinedTextField`) para buscar ciudades con lista desplegable de coincidencias autocompletadas, un botón secundario (`OutlinedButton`) que despliega un minimapa interactivo para elegir coordenadas con un toque y un control deslizante (`Slider`) para definir el radio de búsqueda en kilómetros (entre 5 y 100 km). La segunda tarjeta agrupa los interruptores de respuestas por voz, modo oscuro manual y modo oscuro automático gobernado por el sensor de luz ambiental. La tercera tarjeta muestra el estado del catálogo nacional almacenado en Room y el botón de actualización completa desde la API de la CRE.
 
 `[Placeholder de Prototipo Visual: Figura 3.3 - Wireframe de Panel de Configuración con Buscador de Ciudad y Minimapa]`
 
 ## 3.4 Tipografía y Estilo de Colores
 
-El sistema visual adopta el esquema tipográfico y cromático de Material Design 3, asegurando una relación de contraste adecuada tanto en conducción diurna como nocturna. Para la tipografía en pantalla se emplea la familia sans-serif nativa del sistema Android (Roboto) escalada en unidades independientes de densidad (`sp`): títulos principales en `20sp` seminegrita, subtítulos de tarjetas en `16sp` negrita, cuerpo de lectura en `14sp` regular y etiquetas secundarias en `12sp` medio.
+El sistema visual se basa en Material Design 3. El tema (`ZitGasTheme`) activa por defecto el color dinámico en Android 12 o superior; en versiones anteriores, o si se desactiva, se emplea la paleta predeterminada del proyecto (modo claro: `Purple40`, `PurpleGrey40`, `Pink40`; modo oscuro: `Purple80`, `PurpleGrey80`, `Pink80`). La tipografía usa la familia predeterminada del sistema y solo redefine el estilo `bodyLarge` (16sp, regular, interlineado de 24sp); los demás estilos conservan los valores de Material 3.
 
-En cuanto al estilo de colores, se definen dos esquemas complementarios con soporte opcional de color dinámico en Android 12 o superior, acompañados de tres colores semánticos fijos para la clasificación de precios y niveles de saturación:
+Los colores semánticos fijos que se usan para la clasificación de precios, los niveles de saturación y la guía de conducción son los siguientes:
 
-| Rol de Color (Material 3) | Modo Claro (Hexadecimal) | Modo Oscuro (Hexadecimal) | Uso en la Interfaz |
-|---|---|---|---|
-| Primary | `#1E3A8A` | `#93C5FD` | Botones principales, polilínea de ruta y acentos activos |
-| OnPrimary | `#FFFFFF` | `#0F172A` | Texto e íconos sobre elementos primarios |
-| PrimaryContainer | `#DBEAFE` | `#1E3A8A` | Fondo de tarjeta de mejor opción financiera y vehículo |
-| SecondaryContainer | `#E2E8F0` | `#334155` | Tarjeta del asistente de voz y fichas de apoyo |
-| Background / Surface | `#FFFFFF` / `#F8FAFC` | `#0F172A` / `#1E293B` | Lienzo general de pantallas y contenedores de tarjetas |
-| Semántico Verde (Bajo) | `#2E7D32` | `#4CAF50` | Semáforo de precio barato (< promedio -2%), saturación baja y banner de guía |
-| Semántico Ámbar (Medio) | `#F57F17` | `#FFB300` | Semáforo de precio promedio (±2%), saturación media y aviso de recálculo |
-| Semántico Rojo (Alto) | `#C62828` | `#EF5350` | Semáforo de precio caro (> promedio +2%) y saturación alta |
+| Rol de Color | Valor (Hexadecimal) | Uso en la Interfaz |
+|---|---|---|
+| Semántico Verde (Bajo) | `#2E7D32` | Semáforo de precio barato (< promedio -2%) y saturación baja |
+| Semántico Ámbar (Medio) | `#F57F17` | Semáforo de precio promedio (±2%) y saturación media |
+| Semántico Rojo (Alto) | `#C62828` | Semáforo de precio caro (> promedio +2%) y saturación alta |
+| Verde de guía | `#15803D` | Banner superior de conducción guiada |
+| Ámbar de recálculo | `#D97706` | Banner durante el recálculo de ruta por desvío |
+
+Estos valores se aplican igual en modo claro y oscuro; no se encontraron variantes específicas para modo oscuro en el código.
 
 ---
 
@@ -1033,7 +1063,7 @@ En cuanto al estilo de colores, se definen dos esquemas complementarios con sopo
 
 A continuación se especifican las estructuras físicas de las tablas principales gestionadas en SQLite a través de Room.
 
-### Tabla: `estaciones` (`gasolineras`)
+### Tabla: `gasolineras`
 
 | Campo | Tipo SQLite | Atributos y Restricciones | Descripción |
 |---|---|---|---|
@@ -1047,11 +1077,12 @@ A continuación se especifican las estructuras físicas de las tablas principale
 | `precio_diesel` | `REAL` | `NULL` | Precio vigente por litro de Diésel en pesos mexicanos. |
 | `distancia_desvio_ida_km` | `REAL` | `NOT NULL` | Distancia calculada en kilómetros desde la posición activa del usuario. |
 | `activa` | `INTEGER` | `NOT NULL DEFAULT 1` | Bandera booleana (`1` activa, `0` inactiva) para incluirla en cálculos. |
-| `place_id_cre` | `INTEGER` | `NULL`, indexado lógico | Identificador numérico único asignado por la API de la CRE. |
+| `place_id_cre` | `INTEGER` | `NULL`, sin índice declarado | Identificador numérico único asignado por la API de la CRE. |
 | `cre_id` | `TEXT` | `NOT NULL` | Código oficial del permiso de expendio otorgado por la CRE. |
 | `latitud` | `REAL` | `NULL` | Latitud geográfica en grados decimales (WGS84). |
 | `longitud` | `REAL` | `NULL` | Longitud geográfica en grados decimales (WGS84). |
 | `es_dato_api` | `INTEGER` | `NOT NULL DEFAULT 0` | Indica si el registro proviene de sincronización oficial (`1`) o captura manual (`0`). |
+| `es_dato_semilla` | `INTEGER` | `NOT NULL` | Indica si el registro es un dato ficticio de semilla (`1`), eliminado durante la sincronización con la API. |
 
 ### Tabla: `vehiculos`
 
@@ -1072,7 +1103,7 @@ A continuación se especifican las estructuras físicas de las tablas principale
 |---|---|---|---|
 | `id` | `INTEGER` | `PRIMARY KEY AUTOINCREMENT NOT NULL` | Identificador único del cálculo financiero almacenado en Room. |
 | `vehiculo_id` | `INTEGER` | `NOT NULL`, `FOREIGN KEY REFERENCES vehiculos(id) ON DELETE CASCADE`, `INDEX` | Vehículo con cuyo rendimiento se ejecutó el cálculo. |
-| `estacion_id` | `INTEGER` | `NOT NULL`, `FOREIGN KEY REFERENCES estaciones(id) ON DELETE CASCADE`, `INDEX` | Estación evaluada o seleccionada en el cálculo de carga o desvío. |
+| `estacion_id` | `INTEGER` | `NOT NULL`, `FOREIGN KEY REFERENCES gasolineras(id) ON DELETE CASCADE`, `INDEX` | Estación evaluada o seleccionada en el cálculo de carga o desvío. |
 | `nombre_estacion` | `TEXT` | `NOT NULL` | Nombre comercial de la estación al momento del cálculo para consulta inmediata. |
 | `vehiculo_descripcion` | `TEXT` | `NOT NULL` | Descripción resumida de marca, modelo, año y rendimiento del vehículo aplicado. |
 | `combustible` | `TEXT` | `NOT NULL` | Tipo de carburante cotizado (`REGULAR`, `PREMIUM` o `DIESEL`). |
@@ -1086,22 +1117,24 @@ A continuación se especifican las estructuras físicas de las tablas principale
 | Campo | Tipo SQLite | Atributos y Restricciones | Descripción |
 |---|---|---|---|
 | `id` | `INTEGER` | `PRIMARY KEY AUTOINCREMENT NOT NULL` | Identificador único de la evaluación de calidad de servicio. |
-| `gasolinera_id` | `INTEGER` | `NOT NULL`, `FOREIGN KEY REFERENCES estaciones(id) ON DELETE CASCADE`, `INDEX` | Estación evaluada a la que pertenece la calificación. |
+| `gasolinera_id` | `INTEGER` | `NOT NULL`, `FOREIGN KEY REFERENCES gasolineras(id) ON DELETE CASCADE`, `INDEX` | Estación evaluada a la que pertenece la calificación. |
 | `atencion` | `INTEGER` | `NOT NULL` | Calificación otorgada al trato del personal (escala entera de 1 a 5). |
 | `limpieza` | `INTEGER` | `NOT NULL` | Calificación otorgada a la limpieza de instalaciones (escala entera de 1 a 5). |
 | `rapidez` | `INTEGER` | `NOT NULL` | Calificación otorgada a la velocidad de despacho (escala entera de 1 a 5). |
 | `comentario` | `TEXT` | `NOT NULL` | Observación textual opcional capturada por el usuario. |
 | `fecha` | `TEXT` | `NOT NULL` | Marca temporal de captura en formato `dd/MM/yyyy HH:mm`. |
+| `es_dato_semilla` | `INTEGER` | `NOT NULL` | Indica si la evaluación es un dato ficticio de semilla (`1`). |
 
 ### Tabla: `reportes_saturacion`
 
 | Campo | Tipo SQLite | Atributos y Restricciones | Descripción |
 |---|---|---|---|
 | `id` | `INTEGER` | `PRIMARY KEY AUTOINCREMENT NOT NULL` | Identificador único del reporte de fila y tiempo de espera. |
-| `gasolinera_id` | `INTEGER` | `NOT NULL`, `FOREIGN KEY REFERENCES estaciones(id) ON DELETE CASCADE`, `INDEX` | Estación sobre la cual se reporta el nivel de congestión. |
+| `gasolinera_id` | `INTEGER` | `NOT NULL`, `FOREIGN KEY REFERENCES gasolineras(id) ON DELETE CASCADE`, `INDEX` | Estación sobre la cual se reporta el nivel de congestión. |
 | `vehiculos_en_espera` | `INTEGER` | `NOT NULL` | Número entero de vehículos formados antes de recibir servicio (>= 0). |
 | `espera_minutos` | `INTEGER` | `NOT NULL` | Tiempo estimado de espera en minutos reportado por el conductor (>= 0). |
 | `fecha_hora` | `TEXT` | `NOT NULL` | Fecha y hora de emisión del reporte en formato `dd/MM/yyyy HH:mm`. |
+| `es_dato_semilla` | `INTEGER` | `NOT NULL` | Indica si el reporte es un dato ficticio de semilla (`1`). |
 
 ## 4.2 Dominios de Valores
 
@@ -1112,14 +1145,14 @@ A continuación se especifican las estructuras físicas de las tablas principale
 | `NivelSaturacion` | Enumeración | `BAJA` (0 a 2 autos), `MEDIA` (3 a 5 autos), `ALTA` (6 o más autos) | Categoriza la congestión vehicular a partir del último reporte. |
 | `CalificacionEstrellas` | Entero (`INTEGER`) | `[1, 5]` | Aplicable estrictamente a los atributos `atencion`, `limpieza` y `rapidez`. |
 | `PrecioCombustible` | Real (`REAL`) | `(0.0, 100.0]` o `NULL` | Todo precio registrado debe ser estrictamente positivo; `NULL` indica no disponible. |
-| `RendimientoVehicular` | Real (`REAL`) | `[4.0, 45.0]` km/L (estrictamente `> 0.0`) | Evita divisiones por cero en el cálculo de litros consumidos por trayecto. |
+| `RendimientoVehicular` | Real (`REAL`) | `[4.0, 45.0]` km/L (estrictamente `> 0.0`) | El rango `[4.0, 45.0]` se impone únicamente al valor obtenido de la API externa; el registro manual solo exige `> 0.0`. Evita divisiones por cero en el cálculo de litros consumidos por trayecto. |
 | `CoordenadasWGS84` | Real (`REAL`) | Latitud `[-90.0, 90.0]`, Longitud `[-180.0, 180.0]` | Rango geodésico válido para posicionamiento GPS y cálculo Haversine. |
 
 ## 4.3 Reglas de Integridad
 
 Las reglas de integridad que gobiernan de manera obligatoria el almacenamiento y procesamiento de datos en ZitGas se dividen en tres categorías:
 
-1. Integridad de entidad: Toda fila almacenada en `estaciones`, `vehiculos`, `evaluaciones_servicio`, `reportes_saturacion` e `historial_calculos` debe poseer un identificador primario único no nulo (`id`) gestionado automáticamente por el motor SQLite.
-2. Integridad referencial: Toda evaluación de servicio y todo reporte de saturación debe hacer referencia a un identificador existente en la tabla `estaciones` mediante la restricción `FOREIGN KEY (gasolinera_id) REFERENCES estaciones(id) ON DELETE CASCADE`. Asimismo, cada registro en `historial_calculos` exige integridad referencial doble hacia `vehiculos(id)` y `estaciones(id)` con `ON DELETE CASCADE` e índices dedicados (`index_historial_calculos_vehiculo_id` e `index_historial_calculos_estacion_id`), mientras que las actualizaciones del perfil vehicular emplean sentencias `UPDATE` en lugar de reemplazo destructivo para preservar el historial acumulado del automóvil. Aunque la interfaz bloquea el borrado manual de estaciones por parte del usuario para proteger el catálogo nacional, las cláusulas en cascada garantizan a nivel de motor SQLite que jamás existan registros huérfanos.
+1. Integridad de entidad: Toda fila almacenada en `gasolineras`, `vehiculos`, `evaluaciones_servicio`, `reportes_saturacion` e `historial_calculos` debe poseer un identificador primario único no nulo (`id`) gestionado automáticamente por el motor SQLite.
+2. Integridad referencial: Toda evaluación de servicio y todo reporte de saturación debe hacer referencia a un identificador existente en la tabla `gasolineras` mediante la restricción `FOREIGN KEY (gasolinera_id) REFERENCES gasolineras(id) ON DELETE CASCADE`. Asimismo, cada registro en `historial_calculos` exige integridad referencial doble hacia `vehiculos(id)` y `gasolineras(id)` con `ON DELETE CASCADE` e índices dedicados (`index_historial_calculos_vehiculo_id` e `index_historial_calculos_estacion_id`), mientras que las actualizaciones del perfil vehicular emplean sentencias `UPDATE` en lugar de reemplazo destructivo para preservar el historial acumulado del automóvil. Aunque la interfaz bloquea el borrado manual de estaciones por parte del usuario para proteger el catálogo nacional, las cláusulas en cascada garantizan a nivel de motor SQLite que jamás existan registros huérfanos.
 3. Integridad de dominio y negocio: Ninguna estación puede guardarse sin al menos uno de los tres combustibles con valor numérico estrictamente mayor que cero; durante la sincronización masiva con la API de la CRE, la coincidencia por `place_id_cre` actualiza precios y coordenadas preservando el `id` primario local para mantener intacto el vínculo con sus evaluaciones y reportes; y todo cálculo de desvío exige que tanto los litros solicitados como el rendimiento en kilómetros por litro del vehículo sean estrictamente mayores que cero.
 

@@ -6,7 +6,7 @@
    - Se eliminó por completo la opción/botón de eliminar gasolineras y el diálogo de eliminación en cascada en `Components.kt`, `PantallaCatalogo.kt`, `PantallaDetalleEstacion.kt` y `GasolineraRepository.kt`.
 2. **Sin límite de 30 estaciones y descarga nacional completa de la API CRE:**
    - Se eliminaron las restricciones antiguas de memoria (`MAX_GASOLINERAS = 30`, `MAX_EVALUACIONES`, `MAX_REPORTES`).
-   - `CreApiService.obtenerTodasLasGasolinerasCre()` y `GasolineraRepository.sincronizarTodasLasGasolinerasCre()` ahora descargan e insertan en bloque **todas las gasolineras con precios vigentes de México (~15,000 estaciones)** directamente en Room SQLite al iniciar la app si aún no están cargadas.
+   - `CreApiService.obtenerTodasLasGasolinerasCre()` y `GasolineraRepository.sincronizarTodasLasGasolinerasCre()` ahora descargan e insertan en bloque **todas las gasolineras con precios vigentes de México (~15,000 estaciones, cifra aproximada no verificada en el código)** directamente en Room SQLite al iniciar la app si aún no están cargadas.
 3. **Comprobación continua de ubicación (GPS en todo momento):**
    - `UbicacionGpsHelper.iniciarRastreoContinuo()` mantiene un `LocationListener` activo (`FUSED_PROVIDER` / `GPS_PROVIDER` / `NETWORK_PROVIDER`) que detecta movimientos automáticamente, recalcula en vivo las distancias a las estaciones y avanza los pasos de navegación.
 4. **Selección de ubicación por buscador de ciudad o Mini-Mapa (sin cajas de latitud/longitud):**
@@ -24,13 +24,15 @@
    - Se eliminaron de `PantallaInicio.kt` y del menú lateral todos los contadores técnicos de registros/memoria.
    - `PantallaInicio.kt` ahora muestra únicamente ubicación/auto activos, asistente de voz, tarjeta de **Mejor Opción Real para tu Auto** y la lista de **Gasolineras Más Cercanas** con botones rápidos para conducir o abrir Google Maps.
    - Nueva `PantallaConfiguracion.kt` concentra ajustes de ubicación (buscador de ciudad / mini-mapa / rastreo continuo), voz, modo oscuro manual/automático por sensor de luz y actualización del catálogo nacional CRE.
+9. **Renombre del paquete de código:**
+   - El paquete pasó de `com.example.gazosmart` a `com.example.zitgas` (código, pruebas, `applicationId`/`namespace` en `build.gradle.kts` y carpeta `app/schemas/com.example.zitgas.data.room.ZitGasDatabase/`).
 
 ---
 
 ## 2. Lo que ya está al 100%
 
 - [x] Eliminación total de botones y lógica de borrado de estaciones.
-- [x] Eliminación del límite de 30 estaciones y carga masiva nacional de la API oficial de la CRE (~15,000 estaciones) en Room SQLite.
+- [x] Eliminación del límite de 30 estaciones y carga masiva nacional de la API oficial de la CRE (~15,000 estaciones, cifra aproximada no verificada en el código) en Room SQLite.
 - [x] Rastreo continuo de ubicación GPS en tiempo real con recálculo automático de distancias.
 - [x] Buscador de ciudades con sugerencias autocompletadas y selección visual en Mini-Mapa (sin campos manuales de latitud/longitud).
 - [x] Ordenamiento automático poniendo primero las gasolineras más cercanas.
