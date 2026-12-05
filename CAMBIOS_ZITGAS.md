@@ -39,6 +39,7 @@
 - [x] Consultas por voz (`SpeechRecognizer`) y respuestas habladas (`TextToSpeech`) en toda la aplicación.
 - [x] Pantalla de Inicio limpia orientada al conductor y módulo independiente de Configuración.
 - [x] **Recálculo automático de ruta (Re-routing > 100 m):** detecta en tiempo real la desviación perpendicular sobre los tramos de la polilínea activa y recalcula automáticamente la ruta OSRM + indicaciones por voz al superar los 100 metros.
+- [x] **Migración de Vehículo e Historial de Cálculos a Room SQLite v2 (`zitgas_room.db`):** el perfil vehicular (`vehiculos`) se migró de `SharedPreferences` a Room con migración no destructiva `MIGRATION_1_2`, habilitando además la tabla relacional `historial_calculos` conectada a `PantallaCalculadoraDesvios.kt`, `PantallaMiVehiculo.kt` y `VozAsistenteHelper.kt`.
 
 ---
 

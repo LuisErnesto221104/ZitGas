@@ -19,6 +19,7 @@ fun PantallaCalculadoraDesvios(
 ) {
     val gasolineras = GasolineraRepository.obtenerGasolinerasCercanas(maxMostrar = 50)
     val vehiculo = GasolineraRepository.vehiculoUsuario
+    val historialCalculos = GasolineraRepository.obtenerHistorialCalculos()
 
     var combustibleCarga by remember(vehiculo.combustiblePreferido) { mutableStateOf(vehiculo.combustiblePreferido) }
     val estacionesConCombustibleCarga = gasolineras.filter {
@@ -143,7 +144,15 @@ fun PantallaCalculadoraDesvios(
                                     onMostrarMensaje(msg)
                                     return@Button
                                 }
-                                resultadoCargaMxn = CalculosEngine.calcularCostoCarga(litros, precio)
+                                val total = CalculosEngine.calcularCostoCarga(litros, precio)
+                                resultadoCargaMxn = total
+                                GasolineraRepository.registrarCalculoEnHistorial(
+                                    estacion = estacion,
+                                    combustible = combustibleCarga,
+                                    litros = litros,
+                                    precioLitro = precio,
+                                    costoTotal = total
+                                )
                             }
                         ) {
                             Text("Calcular Importe de Carga")
@@ -267,6 +276,23 @@ fun PantallaCalculadoraDesvios(
                         descripcion = "No hay estaciones activas que vendan ${combustibleDesvio.etiqueta}."
                     )
                 } else {
+                    val mejorOpcion = resultadosComparador.first()
+                    FilledTonalButton(
+                        onClick = {
+                            GasolineraRepository.registrarCalculoEnHistorial(
+                                estacion = mejorOpcion.gasolinera,
+                                combustible = combustibleDesvio,
+                                litros = litrosDesvioVal,
+                                precioLitro = mejorOpcion.precioLitro,
+                                costoTotal = mejorOpcion.costoTotalEstimado
+                            )
+                            onMostrarMensaje("Cálculo guardado en historial local (Room).")
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Guardar mejor opción (${mejorOpcion.gasolinera.nombre}) en historial")
+                    }
+
                     resultadosComparador.forEach { item ->
                         OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
@@ -295,6 +321,80 @@ fun PantallaCalculadoraDesvios(
 
                                 Text(
                                     text = "Carga: ${CalculosEngine.formatearMoneda(item.costoCarga)} (${CalculosEngine.formatearMonedaCorta(item.precioLitro)}/L) • Desvío (${CalculosEngine.formatearNumero(item.distanciaExtraTotalKm)} km): +${CalculosEngine.formatearMoneda(item.costoExtraDesvio)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Historial de Cálculos (${historialCalculos.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (historialCalculos.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                GasolineraRepository.limpiarHistorialCalculos()
+                                onMostrarMensaje("Historial de cálculos limpiado.")
+                            }
+                        ) {
+                            Text("Limpiar")
+                        }
+                    }
+                }
+
+                if (historialCalculos.isEmpty()) {
+                    Text(
+                        text = "Sin cálculos guardados aún. Calcula un importe o guarda una comparativa para registrarla en la base de datos local.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    historialCalculos.take(15).forEach { calc ->
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = calc.nombreEstacion,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = CalculosEngine.formatearMoneda(calc.costoTotal),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    text = "${calc.vehiculoDescripcion} • ${CalculosEngine.formatearNumero(calc.litros)} L ${calc.combustible.etiqueta} (${CalculosEngine.formatearMonedaCorta(calc.precioLitro)}/L) • ${calc.fechaHora}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

@@ -25,6 +25,7 @@ fun PantallaMiVehiculo(
     onMostrarMensaje: (String) -> Unit
 ) {
     val actual = GasolineraRepository.vehiculoUsuario
+    val historialReciente = GasolineraRepository.obtenerHistorialCalculos().take(5)
     val scope = rememberCoroutineScope()
 
     var marca by remember(actual) { mutableStateOf(actual.marca) }
@@ -311,6 +312,61 @@ fun PantallaMiVehiculo(
                     Icon(Icons.Default.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Guardar Mi Vehículo")
+                }
+            }
+        }
+
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Historial reciente de cálculos (Base de datos local)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (historialReciente.isEmpty()) {
+                    Text(
+                        text = "Aún no hay cálculos registrados para este vehículo. Usa la Calculadora o el Asistente por Voz para registrar comparativas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    historialReciente.forEach { calc ->
+                        OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = calc.nombreEstacion,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = CalculosEngine.formatearMoneda(calc.costoTotal),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Text(
+                                    text = "${calc.vehiculoDescripcion} • ${CalculosEngine.formatearNumero(calc.litros)} L ${calc.combustible.etiqueta} (${CalculosEngine.formatearMonedaCorta(calc.precioLitro)}/L) • ${calc.fechaHora}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

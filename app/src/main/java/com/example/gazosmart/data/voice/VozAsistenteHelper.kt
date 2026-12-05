@@ -219,6 +219,13 @@ object VozAsistenteHelper {
         }
 
         val mejor = ranking.first()
+        GasolineraRepository.registrarCalculoEnHistorial(
+            estacion = mejor.gasolinera,
+            combustible = combDetectado,
+            litros = vehiculo.litrosHabitualesCarga,
+            precioLitro = mejor.precioLitro,
+            costoTotal = mejor.costoTotalEstimado
+        )
         val masCercana = cercanas.firstOrNull { it.precioPorCombustible(combDetectado) != null }
         val distTxt = formatearDistVoz(mejor.gasolinera.distanciaDesvioIdaKm)
 

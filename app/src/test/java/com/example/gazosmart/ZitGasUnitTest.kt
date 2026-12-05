@@ -127,4 +127,33 @@ class ZitGasUnitTest {
             fueraDeRutaM > OsrmRoutingService.UMBRAL_DESVIACION_RERUTA_METROS
         )
     }
+
+    @Test
+    fun roomMapper_vehiculoEHistorialIdaYVuelta() {
+        val vehiculo = VehiculoUsuario(
+            id = 3,
+            marca = "Toyota",
+            modelo = "Corolla",
+            anio = 2024,
+            rendimientoKmL = 17.8,
+            capacidadTanqueLitros = 50.0,
+            combustiblePreferido = TipoCombustible.PREMIUM,
+            litrosHabitualesCarga = 30.0
+        )
+        assertEquals(vehiculo, vehiculo.toEntity().toDomain())
+
+        val calculo = HistorialCalculo(
+            id = 9,
+            vehiculoId = 3,
+            estacionId = 42,
+            nombreEstacion = "SERVICIO ZITACUARO SA DE CV",
+            vehiculoDescripcion = "Toyota Corolla 2024 (17.8 km/L)",
+            combustible = TipoCombustible.PREMIUM,
+            litros = 30.0,
+            precioLitro = 25.89,
+            costoTotal = 784.50,
+            fechaHora = "04/12/2026 18:20"
+        )
+        assertEquals(calculo, calculo.toEntity().toDomain())
+    }
 }

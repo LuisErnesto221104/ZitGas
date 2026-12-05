@@ -178,10 +178,11 @@ data class ResultadoRecomendacion(
 )
 
 data class VehiculoUsuario(
+    val id: Int = 1,
     val marca: String = "Nissan",
     val modelo: String = "Versa",
     val anio: Int = 2022,
-    val rendimientoKmL: Double = 16.2,
+    val rendimientoKmL: Double = 16.5,
     val capacidadTanqueLitros: Double = 41.0,
     val combustiblePreferido: TipoCombustible = TipoCombustible.REGULAR,
     val litrosHabitualesCarga: Double = 25.0
@@ -189,6 +190,19 @@ data class VehiculoUsuario(
     val descripcionCorta: String
         get() = "$marca $modelo ($anio) • ${String.format(java.util.Locale.US, "%.1f", rendimientoKmL)} km/L"
 }
+
+data class HistorialCalculo(
+    val id: Int = 0,
+    val vehiculoId: Int,
+    val estacionId: Int,
+    val nombreEstacion: String,
+    val vehiculoDescripcion: String,
+    val combustible: TipoCombustible,
+    val litros: Double,
+    val precioLitro: Double,
+    val costoTotal: Double,
+    val fechaHora: String
+)
 
 data class CiudadSugerencia(
     val nombreMostrar: String,

@@ -2,7 +2,10 @@ package com.example.gazosmart.data.room
 
 import com.example.gazosmart.EvaluacionServicio
 import com.example.gazosmart.Gasolinera
+import com.example.gazosmart.HistorialCalculo
 import com.example.gazosmart.ReporteSaturacion
+import com.example.gazosmart.TipoCombustible
+import com.example.gazosmart.VehiculoUsuario
 
 fun Gasolinera.toEntity() = GasolineraEntity(
     id = id,
@@ -80,4 +83,54 @@ fun ReporteSaturacionEntity.toDomain() = ReporteSaturacion(
     esperaMinutos = esperaMinutos,
     fechaHora = fechaHora,
     esDatoSemilla = esDatoSemilla
+)
+
+fun VehiculoUsuario.toEntity() = VehiculoEntity(
+    id = id,
+    marca = marca,
+    modelo = modelo,
+    anio = anio,
+    rendimientoKmL = rendimientoKmL,
+    capacidadTanqueL = capacidadTanqueLitros,
+    combustiblePreferido = combustiblePreferido.name,
+    litrosHabituales = litrosHabitualesCarga
+)
+
+fun VehiculoEntity.toDomain() = VehiculoUsuario(
+    id = id,
+    marca = marca,
+    modelo = modelo,
+    anio = anio,
+    rendimientoKmL = rendimientoKmL,
+    capacidadTanqueLitros = capacidadTanqueL,
+    combustiblePreferido = runCatching { TipoCombustible.valueOf(combustiblePreferido) }
+        .getOrDefault(TipoCombustible.REGULAR),
+    litrosHabitualesCarga = litrosHabituales
+)
+
+fun HistorialCalculo.toEntity() = HistorialCalculoEntity(
+    id = id,
+    vehiculoId = vehiculoId,
+    estacionId = estacionId,
+    nombreEstacion = nombreEstacion,
+    vehiculoDescripcion = vehiculoDescripcion,
+    combustible = combustible.name,
+    litros = litros,
+    precioLitro = precioLitro,
+    costoTotal = costoTotal,
+    fechaHora = fechaHora
+)
+
+fun HistorialCalculoEntity.toDomain() = HistorialCalculo(
+    id = id,
+    vehiculoId = vehiculoId,
+    estacionId = estacionId,
+    nombreEstacion = nombreEstacion,
+    vehiculoDescripcion = vehiculoDescripcion,
+    combustible = runCatching { TipoCombustible.valueOf(combustible) }
+        .getOrDefault(TipoCombustible.REGULAR),
+    litros = litros,
+    precioLitro = precioLitro,
+    costoTotal = costoTotal,
+    fechaHora = fechaHora
 )

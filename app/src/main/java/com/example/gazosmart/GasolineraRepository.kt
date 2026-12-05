@@ -37,10 +37,12 @@ object GasolineraRepository {
     private val listaGasolineras = mutableListOf<Gasolinera>()
     private val listaEvaluaciones = mutableListOf<EvaluacionServicio>()
     private val listaReportes = mutableListOf<ReporteSaturacion>()
+    private val listaHistorialCalculos = mutableListOf<HistorialCalculo>()
 
     val cantidadGasolineras: Int get() = synchronized(this) { listaGasolineras.size }
     val cantidadEvaluaciones: Int get() = synchronized(this) { listaEvaluaciones.size }
     val cantidadReportes: Int get() = synchronized(this) { listaReportes.size }
+    val cantidadHistorialCalculos: Int get() = synchronized(this) { listaHistorialCalculos.size }
 
     private var siguienteIdGasolinera: Int = 1
     private var siguienteIdEvaluacion: Int = 1
@@ -111,6 +113,16 @@ object GasolineraRepository {
         rastreoUbicacionContinuo = p.getBoolean("rastreo_continuo", true)
         respuestasPorVozActivas = p.getBoolean("voz_activa", true)
 
+        configuracionUbicacion = ConfiguracionUbicacion(
+            nombreZona = nombre,
+            latitud = lat,
+            longitud = lon,
+            radioKm = radio
+        )
+    }
+
+    private fun leerVehiculoLegadoPreferencias(): VehiculoUsuario {
+        val p = prefs ?: return VehiculoUsuario()
         val vMarca = p.getString("veh_marca", "Nissan") ?: "Nissan"
         val vModelo = p.getString("veh_modelo", "Versa") ?: "Versa"
         val vAnio = p.getInt("veh_anio", 2022)
@@ -125,8 +137,8 @@ object GasolineraRepository {
         )
         val vCombStr = p.getString("veh_comb", TipoCombustible.REGULAR.name) ?: TipoCombustible.REGULAR.name
         val vComb = runCatching { TipoCombustible.valueOf(vCombStr) }.getOrDefault(TipoCombustible.REGULAR)
-
-        vehiculoUsuario = VehiculoUsuario(
+        return VehiculoUsuario(
+            id = 0,
             marca = vMarca,
             modelo = vModelo,
             anio = vAnio,
@@ -135,26 +147,117 @@ object GasolineraRepository {
             combustiblePreferido = vComb,
             litrosHabitualesCarga = vLitros
         )
-
-        configuracionUbicacion = ConfiguracionUbicacion(
-            nombreZona = nombre,
-            latitud = lat,
-            longitud = lon,
-            radioKm = radio
-        )
     }
 
     fun guardarVehiculoUsuario(nuevo: VehiculoUsuario) {
-        vehiculoUsuario = nuevo
-        prefs?.edit()?.apply {
-            putString("veh_marca", nuevo.marca)
-            putString("veh_modelo", nuevo.modelo)
-            putInt("veh_anio", nuevo.anio)
-            putLong("veh_kml", java.lang.Double.doubleToRawLongBits(nuevo.rendimientoKmL))
-            putLong("veh_tanque", java.lang.Double.doubleToRawLongBits(nuevo.capacidadTanqueLitros))
-            putLong("veh_litros", java.lang.Double.doubleToRawLongBits(nuevo.litrosHabitualesCarga))
-            putString("veh_comb", nuevo.combustiblePreferido.name)
-            apply()
+        val idActual = vehiculoUsuario.id.takeIf { it > 0 } ?: nuevo.id
+        val actualizado = nuevo.copy(id = idActual)
+        vehiculoUsuario = actualizado
+
+        db?.let { database ->
+            scope.launch {
+                val idAsignado = mutex.withLock {
+                    val dao = database.vehiculoDao()
+                    val filasActualizadas = if (actualizado.id > 0) {
+                        dao.actualizar(actualizado.toEntity())
+                    } else {
+                        0
+                    }
+                    if (filasActualizadas > 0) {
+                        actualizado.id
+                    } else {
+                        dao.insertar(actualizado.copy(id = 0).toEntity()).toInt()
+                    }
+                }
+                limpiarPreferenciasVehiculoLegado()
+                withContext(Dispatchers.Main) {
+                    vehiculoUsuario = actualizado.copy(id = idAsignado)
+                    notificarCambio()
+                }
+            }
+        }
+        notificarCambio()
+    }
+
+    private fun limpiarPreferenciasVehiculoLegado() {
+        prefs?.edit()
+            ?.remove("veh_marca")
+            ?.remove("veh_modelo")
+            ?.remove("veh_anio")
+            ?.remove("veh_kml")
+            ?.remove("veh_tanque")
+            ?.remove("veh_litros")
+            ?.remove("veh_comb")
+            ?.apply()
+    }
+
+    fun obtenerHistorialCalculos(): List<HistorialCalculo> {
+        val lecturaReactiva = versionEstado
+        return synchronized(this) { listaHistorialCalculos.toList() }
+    }
+
+    fun registrarCalculoEnHistorial(
+        estacion: Gasolinera,
+        combustible: TipoCombustible,
+        litros: Double,
+        precioLitro: Double,
+        costoTotal: Double
+    ) {
+        val veh = vehiculoUsuario
+        val base = HistorialCalculo(
+            id = 0,
+            vehiculoId = veh.id.coerceAtLeast(1),
+            estacionId = estacion.id,
+            nombreEstacion = estacion.nombre,
+            vehiculoDescripcion = veh.descripcionCorta,
+            combustible = combustible,
+            litros = litros,
+            precioLitro = precioLitro,
+            costoTotal = costoTotal,
+            fechaHora = obtenerFechaHoraActual()
+        )
+        val database = db
+        if (database != null) {
+            scope.launch {
+                mutex.withLock {
+                    var vehActivo = database.vehiculoDao().obtenerActivo()
+                    if (vehActivo == null) {
+                        val nuevoVehId = database.vehiculoDao().insertar(veh.copy(id = 0).toEntity()).toInt()
+                        vehActivo = veh.copy(id = nuevoVehId).toEntity()
+                    }
+                    val registro = base.copy(vehiculoId = vehActivo.id)
+                    val idInsertado = runCatching {
+                        database.historialCalculoDao().insertar(registro.toEntity()).toInt()
+                    }.getOrElse {
+                        synchronized(this@GasolineraRepository) { listaHistorialCalculos.size + 1 }
+                    }
+                    synchronized(this@GasolineraRepository) {
+                        listaHistorialCalculos.add(0, registro.copy(id = idInsertado))
+                        if (listaHistorialCalculos.size > 40) {
+                            listaHistorialCalculos.removeAt(listaHistorialCalculos.lastIndex)
+                        }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    notificarCambio()
+                }
+            }
+        } else {
+            synchronized(this) {
+                listaHistorialCalculos.add(0, base.copy(id = listaHistorialCalculos.size + 1))
+            }
+            notificarCambio()
+        }
+    }
+
+    fun limpiarHistorialCalculos() {
+        synchronized(this) { listaHistorialCalculos.clear() }
+        db?.let { database ->
+            scope.launch {
+                mutex.withLock {
+                    database.historialCalculoDao().limpiarTodo()
+                }
+            }
         }
         notificarCambio()
     }
@@ -251,16 +354,18 @@ object GasolineraRepository {
         val database = db ?: return
         var necesitaDescargaCompleta = false
         mutex.withLock {
-            val gasDb = database.gasolineraDao().listar()
-            if (gasDb.isEmpty()) {
-                necesitaDescargaCompleta = true
-            } else {
-                // Si aún tiene menos de 200 estaciones (ej. solo semilla previa), descargamos todo el país
-                if (gasDb.count { it.esDatoApi } < 200) {
-                    necesitaDescargaCompleta = true
-                }
-                refrescarCacheDesdeRoom(database)
+            val vehExistente = database.vehiculoDao().obtenerActivo()
+            if (vehExistente == null) {
+                val legado = leerVehiculoLegadoPreferencias()
+                database.vehiculoDao().insertar(legado.copy(id = 0).toEntity())
+                limpiarPreferenciasVehiculoLegado()
             }
+
+            val gasDb = database.gasolineraDao().listar()
+            if (gasDb.isEmpty() || gasDb.count { it.esDatoApi } < 200) {
+                necesitaDescargaCompleta = true
+            }
+            refrescarCacheDesdeRoom(database)
         }
         withContext(Dispatchers.Main) {
             roomInicializado = true
@@ -286,6 +391,8 @@ object GasolineraRepository {
 
         val evs = database.evaluacionServicioDao().listar().map { it.toDomain() }
         val reps = database.reporteSaturacionDao().listar().map { it.toDomain() }
+        val veh = database.vehiculoDao().obtenerActivo()?.toDomain()
+        val hist = database.historialCalculoDao().listarRecientes(40).map { it.toDomain() }
 
         synchronized(this) {
             listaGasolineras.clear()
@@ -294,10 +401,18 @@ object GasolineraRepository {
             listaEvaluaciones.addAll(evs)
             listaReportes.clear()
             listaReportes.addAll(reps)
+            listaHistorialCalculos.clear()
+            listaHistorialCalculos.addAll(hist)
 
             siguienteIdGasolinera = (gas.maxOfOrNull { it.id } ?: 0) + 1
             siguienteIdEvaluacion = (evs.maxOfOrNull { it.id } ?: 0) + 1
             siguienteIdReporte = (reps.maxOfOrNull { it.id } ?: 0) + 1
+        }
+
+        if (veh != null) {
+            withContext(Dispatchers.Main) {
+                vehiculoUsuario = veh
+            }
         }
     }
 
